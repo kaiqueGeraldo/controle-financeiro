@@ -29,7 +29,7 @@ test.afterEach(async ({page},info)=>{
 });
 async function start(page:Page,suffix:string){
  // RVA-03: this journey requires a fixed civil date, with native animation timing across navigation.
- if(suffix.startsWith("goal-card-") || suffix==="payment")await setCivilDateOnly(page,new Date("2027-01-15T12:00:00Z"));
+ if(suffix.startsWith("goal-card-") || suffix==="payment" || suffix==="coverage")await setCivilDateOnly(page,new Date("2027-01-15T12:00:00Z"));
  else await page.clock.setFixedTime(new Date("2027-01-15T12:00:00Z"));
  await registerSyntheticUser(page,syntheticUser("A",`${ns}-${suffix}`));
 }
@@ -167,10 +167,10 @@ test("SAN-E2 arquivar pela UI, posição datada em outro ano e exportar transfer
  const b=await post(page,"/accounts",{name:"SAN destino ativo",type:"CHECKING",initialBalance:0,color:"#3b82f6"});
  await page.goto("/contas");await page.getByRole("button",{name:`Opções da conta ${archived.name}`}).click();
  await page.getByRole("menuitem",{name:"Arquivar",exact:true}).click();
- const response=page.waitForResponse(r=>r.url().endsWith(`/accounts/${archived.id}`)&&r.request().method()==="DELETE");
+ const response=page.waitForResponse(r=>r.url().endsWith(`/accounts/${archived.id}/archive`)&&r.request().method()==="PATCH");
  await page.getByRole("dialog",{name:"Arquivar Conta"}).getByRole("button",{name:"Arquivar Conta",exact:true}).click();
  expect((await response).ok()).toBe(true);await page.reload();
- await expect(page.getByRole("region",{name:"Posição de contas arquivadas"})).toContainText("SAN conta arquivada");
+ await page.getByRole('button',{name:'Sobre as contas arquivadas'}).click();await expect(page.getByRole("region",{name:"Posição de contas arquivadas"})).toContainText("SAN conta arquivada");
  expect((await json(page,"/accounts")).some((v:{id:string})=>v.id===archived.id)).toBe(false);
  const p=await json(page,"/accounts/position");expect(p.totalBalance).toBe("2000.00");expect(p.archivedBalance).toBe("1000.00");
  for(const width of [360,768,1440]){await page.setViewportSize({width,height:900});await page.screenshot({path:path.join(dir,`san-e2-contas-${width}.png`),fullPage:true,animations:"disabled"});}
@@ -421,23 +421,31 @@ test("SAN-C2 compensar aquisição pela UI, reload e auditoria preservada",async
 test("SAN-E3 cobertura parcial e zero conhecido são distintos após filtro, reload e download",async({page})=>{
  await start(page,"coverage");
  const a=await post(page,"/accounts",{name:"SAN fonte com base dezembro",type:"CHECKING",initialBalance:0,color:"BLUE",openingDate:"2026-12-01"});
- await page.goto("/extrato");await expect(page.getByText("Total do período indisponível",{exact:true})).toBeVisible();
+ const flow=page.locator("p").filter({hasText:/^Fluxo líquido registrado/});
+ const amount=flow.locator("xpath=following-sibling::span[1]");
+ const partial=async()=>{
+   await expect(flow).toHaveText(/^Fluxo líquido registrado\s*Parcial$/);
+   await expect(flow.getByText("Parcial",{exact:true})).toBeVisible();
+ };
+ await page.goto("/extrato");await partial();
  await page.getByRole("button",{name:"Todas as Contas",exact:true}).click();await page.getByRole("menuitem",{name:a.name,exact:true}).click();
  await page.getByRole("button",{name:"Mês anterior do extrato",exact:true}).click();
- await expect(page.getByText("Cobertura completa",{exact:true})).toBeVisible();
+ // The COMPLETE state has no warning badge and shows an exact zero.
+ await expect(flow).toHaveText("Fluxo líquido registrado");
+ await expect(amount).toHaveText("R$ 0,00");
  const covered=await json(page,"/transactions/summary?month=12&year=2026&accountId="+a.id);expect([covered.entries,covered.exits,covered.balance]).toEqual([0,0,0]);expect(covered.coverage.state).toBe("COMPLETE");
  const download=page.waitForEvent("download");await page.getByRole("button",{name:"Exportar período",exact:true}).click();await (await download).saveAs(path.join(dir,"san-e3-zero-conhecido.xlsx"));
- for(const width of [360,768,1440]){await page.setViewportSize({width,height:900});await page.getByText("Cobertura completa",{exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:path.join(dir,"san-e3-zero-"+width+".png"),animations:"disabled"});}
+ for(const width of [360,768,1440]){await page.setViewportSize({width,height:900});await flow.scrollIntoViewIfNeeded();await page.screenshot({path:path.join(dir,"san-e3-zero-"+width+".png"),animations:"disabled"});}
  await page.getByRole("button",{name:"Mês anterior do extrato",exact:true}).click();
- await expect(page.getByText(/Período fora da cobertura conhecida/)).toBeVisible();
+ await expect(flow.getByText("Sem cobertura",{exact:true})).toBeVisible();
  const absent=await json(page,"/transactions/summary?month=11&year=2026&accountId="+a.id);expect([absent.entries,absent.exits,absent.balance]).toEqual([null,null,null]);expect(absent.coverage.state).toBe("UNAVAILABLE");
  const absentDownload=page.waitForEvent("download");await page.getByRole("button",{name:"Exportar período",exact:true}).click();await (await absentDownload).saveAs(path.join(dir,"san-e3-ausente.xlsx"));
- for(const width of [360,768,1440]){await page.setViewportSize({width,height:900});await page.getByText("Total do período indisponível",{exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:path.join(dir,"san-e3-ausente-"+width+".png"),animations:"disabled"});}
- await page.reload();await expect(page.getByText("Total do período indisponível",{exact:true})).toBeVisible();
+ for(const width of [360,768,1440]){await page.setViewportSize({width,height:900});await flow.getByText("Sem cobertura",{exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:path.join(dir,"san-e3-ausente-"+width+".png"),animations:"disabled"});}
+ await page.reload();await partial();
  await page.goto("/resumo-anual");await page.getByRole("button",{name:"Ano anterior",exact:true}).click();await expect(page.getByText("Sem períodos completos comparáveis; crescimento indisponível.")).toBeVisible();
  const year=await json(page,"/annual-summary?year=2026");expect(year.balance.totalIncome).toBeNull();expect(year.balance.coverage.state).toBe("UNAVAILABLE");expect(year.comparison.incomeGrowthPercentage).toBeNull();
  // Framer Motion animates the parent grid; visible text alone can still be transparent in a capture.
  await expect(page.locator("main > div.grid")).toHaveCSS("opacity","1");
- for(const width of [360,768,1440]){await page.setViewportSize({width,height:900});await page.getByText("Resultado gerencial do ano",{exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:path.join(dir,"san-e3-anual-"+width+".png"),fullPage:true,animations:"disabled"});}
+ for(const width of [360,768,1440]){await page.setViewportSize({width,height:900});await page.getByRole("heading",{name:/^Resultado registrado no ano\s*Sem cobertura$/}).scrollIntoViewIfNeeded();await page.screenshot({path:path.join(dir,"san-e3-anual-"+width+".png"),fullPage:true,animations:"disabled"});}
  await writeFile(path.join(dir,"san-e3-coverage.json"),JSON.stringify({covered,absent,year},null,2));
 });

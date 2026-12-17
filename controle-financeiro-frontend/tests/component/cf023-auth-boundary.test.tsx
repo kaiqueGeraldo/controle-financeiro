@@ -21,6 +21,14 @@ test("CF023: cookie acompanha duração de 24h do JWT e logout elimina credencia
   expect(store.delete).toHaveBeenCalledWith("token");
 });
 
+test("CF023: desenvolvimento local mantém cookie host-only HttpOnly sem exigir HTTPS", async () => {
+  vi.stubEnv("NODE_ENV", "development");
+  await setAuthCookie("synthetic-local");
+  expect(store.set).toHaveBeenCalledExactlyOnceWith("token", "synthetic-local", {
+    httpOnly: true, secure: false, sameSite: "lax", path: "/", maxAge: 86400,
+  });
+});
+
 test("CF023: BFF relê cookie por requisição, não usa Bearer fornecido pelo navegador", async () => {
   store.get.mockReturnValueOnce({ value: "synthetic-a" }).mockReturnValueOnce({ value: "synthetic-b" }).mockReturnValueOnce(undefined);
   const upstream = vi.fn().mockImplementation(async () => new Response("[]", {

@@ -40,8 +40,7 @@ violação, por isso os valores são listas. O frontend preserva esse mapa em
 O BFF limita a espera pelo backend a `BFF_TIMEOUT_MS` (10 segundos por padrão),
 retorna 504 no limite, 503 para conexão indisponível e 499 quando o próprio
 cliente cancela. O 499 é interno entre navegador e BFF e não representa falha
-Spring. Corpos e cabeçalhos `Content-Type`, `Content-Disposition` e
-`Cache-Control` são preservados. Resposta 204 não ganha corpo nem content type.
+Spring. O BFF preserva os corpos e os cabeçalhos `Content-Type` e `Content-Disposition`. Respostas da rota usam `Cache-Control: no-store`, inclusive downloads e erros. Respostas 204 continuam sem corpo e sem tipo de conteúdo.
 
 ## Contratos consumidos
 
@@ -80,6 +79,7 @@ Spring. Corpos e cabeçalhos `Content-Type`, `Content-Disposition` e
 | cards | `DELETE /cards/transaction/{id}` | — | 204 Ø |
 | cards | `GET /cards/{id}/invoice?month=&year=` | inteiros obrigatórios | 200 `InvoiceDetailsDTO` |
 | cards | `POST /cards/{id}/pay` | `PayInvoiceDTO` | 200 Ø |
+| cards | `PATCH /cards/{id}/archive` | `{archived: boolean}` | 204 Ø, GET /cards inclui arquivados |
 | cards | `PATCH /cards/reorder` | `UUID[]` | 204 Ø |
 | planning | `GET /planning?month=&year=` | inteiros obrigatórios | 200 `MonthlyPlanDTO` |
 | planning | `POST /planning` | `CreatePlanItemDTO` | 200 `PlanItemDTO` |

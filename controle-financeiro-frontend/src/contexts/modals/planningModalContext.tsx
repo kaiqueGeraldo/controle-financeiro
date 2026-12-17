@@ -20,6 +20,8 @@ interface PlanningModalContextType {
   closeCopyPlanning: () => void;
 }
 
+type PlanningModalContextActions = Pick<PlanningModalContextType, Extract<keyof PlanningModalContextType, `open${string}` | `close${string}`>>;
+const Actions = createContext<PlanningModalContextActions | undefined>(undefined);
 const PlanningModalContext = createContext<PlanningModalContextType | undefined>(undefined);
 
 export function PlanningModalProvider({ children }: { children: ReactNode }) {
@@ -27,24 +29,37 @@ export function PlanningModalProvider({ children }: { children: ReactNode }) {
   const [planItemToDeleteId, setPlanItemToDeleteId] = useState<string | null>(null);
   const [copyPlanningData, setCopyPlanningData] = useState<CopyPlanningData>(null);
 
-  const value = useMemo(() => ({
-    isNewPlanOpen,
-    planItemToDeleteId,
-    copyPlanningData,
-    
+  const actions = useMemo(() => ({
     openNewPlan: () => setIsNewPlanOpen(true),
     closeNewPlan: () => setIsNewPlanOpen(false),
     openDeletePlanItem: (id: string) => setPlanItemToDeleteId(id),
     closeDeletePlanItem: () => setPlanItemToDeleteId(null),
     openCopyPlanning: (month: number, year: number) => setCopyPlanningData({ month, year }),
     closeCopyPlanning: () => setCopyPlanningData(null),
-  }), [isNewPlanOpen, planItemToDeleteId, copyPlanningData]);
+  }), []);
 
-  return <PlanningModalContext.Provider value={value}>{children}</PlanningModalContext.Provider>;
+  const value = useMemo(() => ({
+    ...actions,
+    isNewPlanOpen,
+    planItemToDeleteId,
+    copyPlanningData,
+  }), [actions, isNewPlanOpen, planItemToDeleteId, copyPlanningData]);
+
+  return (
+    <Actions.Provider value={actions}>
+      <PlanningModalContext.Provider value={value}>{children}</PlanningModalContext.Provider>
+    </Actions.Provider>
+  );
 }
 
 export const usePlanningModals = () => {
+  const actions = useContext(Actions);
+  if (!actions) throw new Error("usePlanningModals deve ser usado dentro do PlanningModalProvider");
+  return actions;
+};
+
+export const usePlanningModalState = () => {
   const context = useContext(PlanningModalContext);
-  if (!context) throw new Error("usePlanningModals deve ser usado dentro do PlanningModalProvider");
+  if (!context) throw new Error("usePlanningModalState deve ser usado dentro do PlanningModalProvider");
   return context;
 };

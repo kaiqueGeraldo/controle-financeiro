@@ -118,6 +118,23 @@ describe("AC-UI-008: resposta mais recente e isolamento por usuário", () => {
     vi.useRealTimers();
   });
 
+  test("CF038: categorias sob demanda não leem contas ou posição e permitem recuperar falha", async () => {
+    vi.mocked(categoryService.getAll)
+      .mockRejectedValueOnce(Object.assign(new Error("acesso indisponível"), { status: 403 }))
+      .mockResolvedValue({ status: 200, data: [] });
+    const { result } = renderHook(() => useFinanceContext(), {
+      wrapper: ({ children }) => <FinanceProvider categoriesOnly>{children}</FinanceProvider>,
+    });
+    await act(async () => {});
+    expect(result.current.error).toBeTruthy();
+    await act(async () => { await result.current.refresh(); });
+    expect(result.current.error).toBeNull();
+    await act(async () => { await result.current.refresh(); });
+    expect(categoryService.getAll).toHaveBeenCalledTimes(2);
+    expect(accountService.getAll).not.toHaveBeenCalled();
+    expect(accountService.getPosition).not.toHaveBeenCalled();
+  });
+
   test("refresh antigo de A/setembro não substitui B/outubro mesmo se o cliente ignorar abort", async () => {
     const requests: Array<{
       cardId: string;

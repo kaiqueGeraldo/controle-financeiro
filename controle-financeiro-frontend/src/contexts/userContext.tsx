@@ -1,3 +1,4 @@
+import { userService } from "@/services/userService";
 import { Usuario } from "@/models/usuarioModel";
 import { getUserFromToken } from "@/services/authService";
 import { ApiError } from "@/services/api";
@@ -14,12 +15,15 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
 } from "react";
 
 type UserContextType = {
   user: Usuario | null;
   isLoading: boolean;
   refetchUser: () => Promise<void>;
+  privacyPending: boolean;
+  togglePrivacy: () => Promise<boolean>;
   clearUser: () => void;
 };
 
@@ -31,8 +35,46 @@ export const UserProvider = ({ children }: { children: React.ReactNode }) => {
   const [isLoading, setIsLoading] = useState(true);
   const requests = useRequestCoordinator("authenticated-user");
 
+  const [privacyPending, setPrivacyPending] = useState(false);
+  const writingPrivacy = useRef(false);
+  const privacyRevision = useRef(0);
+
+  const togglePrivacy = useCallback(async () => {
+    if (!user || writingPrivacy.current) return false;
+    const request = requests.begin("privacy");
+    const desired = !user.privacyMode;
+    writingPrivacy.current = true;
+    privacyRevision.current++;
+    setPrivacyPending(true);
+    const apply = (privacyMode: boolean) => setUser(current =>
+      current?.id === user.id ? { ...current, privacyMode } : current);
+    apply(desired);
+    try {
+      const { data } = await userService.updatePreferences({ privacyMode: desired });
+      if (!request.isCurrent()) return false;
+      if (data.id !== user.id || data.privacyMode !== desired) throw new Error("Preferência não confirmada");
+      apply(desired);
+      return true;
+    } catch {
+      if (request.isCurrent()) {
+        // A failed request must never reveal amounts the user just hid.
+        apply(true);
+        toast.error("Valores ocultos nesta tela. Não foi possível salvar a preferência.");
+      }
+      return false;
+    } finally {
+      if (request.isCurrent()) {
+        privacyRevision.current++;
+        writingPrivacy.current = false;
+        setPrivacyPending(false);
+      }
+      request.finish();
+    }
+  }, [requests, toast, user]);
+
   const refetchUser = useCallback(async () => {
     const request = requests.begin("current-user");
+    const revision = privacyRevision.current;
     setIsLoading(true);
 
     try {
@@ -41,16 +83,17 @@ export const UserProvider = ({ children }: { children: React.ReactNode }) => {
 
       if (!request.isCurrent()) return;
 
-      setUser({
+      const keepPrivacy = writingPrivacy.current || revision !== privacyRevision.current;
+      setUser(previous => ({
         id: userData.id,
         nome: userData.nome,
         email: userData.email,
-        privacyMode: userData.privacyMode || false,
+        privacyMode: keepPrivacy && previous && previous.id === userData.id ? previous.privacyMode : userData.privacyMode || false,
         darkMode: userData.darkMode ?? true,
         notifContas: userData.notifContas ?? true,
         notifSemanal: userData.notifSemanal ?? true,
         dashboardConfig: userData.dashboardConfig,
-      });
+      }));
 
       if (userData.darkMode !== false) {
         document.documentElement.classList.add("dark");
@@ -75,7 +118,10 @@ export const UserProvider = ({ children }: { children: React.ReactNode }) => {
   }, [requests, toast]);
 
   const clearUser = useCallback(() => {
-    requests.invalidate("current-user");
+    requests.invalidate();
+    writingPrivacy.current = false;
+    privacyRevision.current++;
+    setPrivacyPending(false);
     setUser(null);
     setIsLoading(false);
   }, [requests]);
@@ -98,10 +144,12 @@ export const UserProvider = ({ children }: { children: React.ReactNode }) => {
     () => ({
       user,
       isLoading,
+      privacyPending,
+      togglePrivacy,
       refetchUser,
       clearUser,
     }),
-    [user, isLoading, refetchUser, clearUser],
+    [user, isLoading, refetchUser, clearUser, privacyPending, togglePrivacy],
   );
 
   return (

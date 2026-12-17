@@ -88,8 +88,8 @@ for (const mode of ["ok", "read", "lost", "overlap"] as const) {
     expect(invoice.totalAmount).toBe(100); // paid status clears debt, original purchases remain auditable.
     expect(posts).toBe(1);
     await page.goto("/");
-    await expect(page.getByText("Subtotal de ativos conhecidos", { exact: true })).toBeVisible();
-    await expect(page.getByText("Subtotal de ativos conhecidos", { exact: true }).locator("..")).toContainText("900,00");
+    await expect(page.getByText("Total em ativos", { exact: true })).toBeVisible();
+    await expect(page.getByText("Total em ativos", { exact: true }).locator("xpath=following-sibling::span[1]")).toHaveText("R$ 900,00");
     await page.goto("/contas");
     await expect(page.getByRole("heading", { name: "Minhas Contas" })).toBeVisible();
     await expect(page.getByRole("button", { name: `Ver extrato da conta ${tag}`, exact: true })).toContainText("900,00");

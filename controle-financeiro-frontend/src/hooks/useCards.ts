@@ -60,7 +60,7 @@ export function useCards() {
       if (requireSuccess) throw error;
     } finally {
       if (request.isCurrent()) {
-        if (!background) setIsLoading(false);
+        setIsLoading(false);
         isFirstLoad.current = false;
       }
       request.finish();
@@ -161,8 +161,18 @@ export function useCards() {
     setViewDate((previous) => shiftMonth(previous, direction));
   };
 
-  const deleteCard = async (id: string) => {
-    await cardService.delete(id);
+  const changeCardState = async (id: string, archived?: boolean) => {
+    try {
+      if (archived === undefined) await cardService.delete(id);
+      else await cardService.setArchived(id, archived);
+    } catch (failure) {
+      // A lost response can hide a committed change. Read back without replaying it.
+      await fetchCards(true);
+      throw failure;
+    }
+    requests.invalidate("invoice");
+    invoiceCache.current = {};
+    setInvoiceDetails(null);
     setSelectedCardId(null);
     fetchCards(true);
     refreshGlobal();
@@ -267,20 +277,25 @@ export function useCards() {
   const canGoForward = currentViewValue < maxLimitValue;
 
   // --- CÁLCULOS ---
+  const activeCards = useMemo(() => cards.filter(card => !card.archived), [cards]);
+  const archivedCards = useMemo(() => cards.filter(card => card.archived), [cards]);
   const summary = useMemo(() => {
     if(isLoading || error)return {totalLimit:null,totalInvoice:null,available:null};
-    const totalLimit = monetaryAggregate(cards.map(c => c.limit));
-    const totalInvoice = monetaryAggregate(cards.map(c => c.currentInvoiceValue));
+    const totalLimit = monetaryAggregate(activeCards.map(c => c.limit));
+    const totalInvoice = monetaryAggregate(activeCards.map(c => c.currentInvoiceValue));
     return {
       totalLimit,
       totalInvoice,
-      available: monetaryAggregate(cards.map(card => cardLimitMetrics(card).available ?? NaN)),
+      available: monetaryAggregate(activeCards.map(card => cardLimitMetrics(card).available ?? NaN)),
     };
-  }, [cards,isLoading,error]);
+  }, [activeCards,isLoading,error]);
 
   return {
+    privacyMode: !!user?.privacyMode,
     userId,
     cards,
+    activeCards,
+    archivedCards,
     accounts,
     categories,
     isLoading: isLoading && isFirstLoad.current,
@@ -301,7 +316,8 @@ export function useCards() {
     selectCard,
     closeCardDetails,
     changeMonth,
-    deleteCard,
+    deleteCard: (id: string) => changeCardState(id),
+    setArchived: (id: string, archived: boolean) => changeCardState(id, archived),
     updateCardLimit,
     refreshAll,
     canGoBack,

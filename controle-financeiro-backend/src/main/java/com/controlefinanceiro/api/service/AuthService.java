@@ -67,7 +67,7 @@ public class AuthService {
         this.criarCategoriasPadrao(savedUser);
         this.criarCarteiraFisicaPadrao(savedUser);
 
-        log.info("Usuário registrado com sucesso: ID {}", savedUser.getId());
+        log.info("Usuário registrado com sucesso.");
 
         String welcomeBody = "<p>Bem-vindo(a) ao <strong>Controle Financeiro</strong>!</p>" +
                 "<p>Estamos muito felizes em ter você conosco. Nossa plataforma foi desenhada com carinho para te dar controle total sobre o seu dinheiro, ajudando você a tomar as melhores decisões e a alcançar a sua independência financeira.</p>" +
@@ -123,7 +123,7 @@ public class AuthService {
         user.setResetAttempts(0);
         userRepository.save(user);
 
-        log.info("Token de recuperação gerado para usuário ID {}. Enviando e-mail...", user.getId());
+        log.info("Preparando envio do e-mail de recuperação.");
 
         String body = "<p>Olá, <strong>" + user.getNome() + "</strong>.</p>" +
                 "<p>Você solicitou a recuperação de senha. Use o código de verificação abaixo no aplicativo:</p>" +
@@ -172,7 +172,7 @@ public class AuthService {
         user.setResetAttempts(0);
 
         userRepository.save(user);
-        log.info("Senha alterada com sucesso para o usuário {}", user.getId());
+        log.info("Senha alterada com sucesso.");
     }
 
     // --- Métodos Auxiliares ---
@@ -190,7 +190,7 @@ public class AuthService {
 
         accountRepository.saveAndFlush(carteira);
         defaultAccountIdentity.record(user.getId(),carteira.getId(),clock.instant());
-        log.info("Carteira física padrão gerada com sucesso para o usuário: {}", user.getId());
+        log.info("Carteira padrão criada.");
     }
 
     private void criarCategoriasPadrao(User user) {

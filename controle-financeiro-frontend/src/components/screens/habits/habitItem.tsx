@@ -3,7 +3,6 @@ import { useUser } from "@/hooks/useUser";
 import { Habit } from "@/types";
 import { useProductToday } from "@/contexts/browserTodayContext";
 import { calendarWeekBounds } from "@/utils/date";
-import { motion } from "framer-motion";
 import { Check, Flame, Zap } from "lucide-react";
 import { getGoalColorClass, getGoalIcon } from "../goals/goalItem";
 
@@ -11,7 +10,6 @@ interface HabitItemProps {
   habit: Habit;
   onToggle: (id: string, date: string) => void;
   onClick: (habit: Habit) => void;
-  layoutIdPrefix?: string;
 }
 
 const normalizeDate = (d: string | readonly [number, number, number]) =>
@@ -23,7 +21,6 @@ export function HabitItem({
   habit,
   onToggle,
   onClick,
-  layoutIdPrefix = "habits",
 }: HabitItemProps) {
   const { user } = useUser();
   const colorClass = getGoalColorClass(habit.color);
@@ -45,14 +42,13 @@ export function HabitItem({
   }
 
   return (
-    <motion.div
-      layoutId={`${layoutIdPrefix}-habit-card-${habit.id}`}
+    <div
       role={user?.privacyMode ? "presentation" : "button"}
       tabIndex={user?.privacyMode ? -1 : 0}
       aria-label={`Ver detalhes do hábito ${habit.name}`}
       onClick={() => !user?.privacyMode && onClick(habit)}
       onKeyDown={(e) => {
-        if (!user?.privacyMode && (e.key === "Enter" || e.key === " ")) {
+        if (e.target === e.currentTarget && !user?.privacyMode && (e.key === "Enter" || e.key === " ")) {
           e.preventDefault();
           onClick(habit);
         }
@@ -61,19 +57,17 @@ export function HabitItem({
     >
       <div className="flex justify-between items-start mb-6">
         <div className="flex gap-3 items-center min-w-0">
-          <motion.div
-            layoutId={`${layoutIdPrefix}-icon-${habit.id}`}
+          <div
             className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${textColor} ${bgColor}`}
           >
             {getGoalIcon(habit.icon)}
-          </motion.div>
+          </div>
           <div className="min-w-0 pr-2">
-            <motion.h3
-              layoutId={`${layoutIdPrefix}-title-${habit.id}`}
+            <h3
               className="font-bold text-base text-text-main truncate"
             >
               {habit.name}
-            </motion.h3>
+            </h3>
 
             {habit.frequency === "WEEKLY_GOAL" ? (
               <span className="text-[10px] text-text-muted font-bold uppercase flex items-center gap-1 tracking-wider mt-0.5">
@@ -94,7 +88,7 @@ export function HabitItem({
       </div>
 
       <button
-        disabled={!today}
+        disabled={!today || user?.privacyMode}
         title="Hoje no horário de Brasília (America/Sao_Paulo)"
         onClick={(e) => {
           e.stopPropagation();
@@ -123,6 +117,6 @@ export function HabitItem({
           )}
         </PrivacyBlur>
       </button>
-    </motion.div>
+    </div>
   );
 }

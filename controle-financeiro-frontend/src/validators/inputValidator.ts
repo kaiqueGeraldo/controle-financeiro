@@ -1,7 +1,17 @@
-export function validarEmail(email: string) {
+export function validarEmail(email: string, exigirDominio = true) {
   if (!email) return "O e-mail é obrigatório.";
   if (!email.includes("@") || email.length < 5)
     return "Digite um e-mail válido.";
+  if (exigirDominio) {
+    const parts = email.split("@");
+    const local = parts[0];
+    const labels = (parts[1] ?? "").split(".");
+    if (parts.length !== 2 || email.length > 254 || local.length > 64 ||
+        /\s/.test(email) || local.startsWith(".") || local.endsWith(".") || local.includes("..") ||
+        labels.length < 2 || labels.some(label => !/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/.test(label)) ||
+        !/^[a-zA-Z]{2,63}$/.test(labels[labels.length - 1]))
+      return "Informe um e-mail com domínio completo, como nome@exemplo.com.";
+  }
   return "";
 }
 

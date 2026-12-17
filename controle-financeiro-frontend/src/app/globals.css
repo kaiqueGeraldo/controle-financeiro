@@ -85,15 +85,58 @@ body {
   display: none;
 }
 
+/* Controles nativos e componentes interativos, inclusive menus em portais. */
+@layer base {
+  :where(
+    button, a[href], summary, select,
+    input:is([type="button"], [type="submit"], [type="reset"], [type="image"], [type="checkbox"], [type="radio"], [type="color"]),
+    label:has(> input:is([type="checkbox"], [type="radio"]):enabled),
+    [role="button"], [role="link"], [role="switch"], [role="tab"],
+    [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"],
+    [role="option"], [role="checkbox"], [role="radio"]
+  ):not(:disabled, [aria-disabled="true"], [data-disabled]) {
+    cursor: pointer;
+  }
+
+  input:enabled::file-selector-button {
+    cursor: pointer;
+  }
+}
+
+/* Prevalece sobre utilitários de clique, inclusive em fieldsets desabilitados. */
+:is(button, input, select, [role]):is(:disabled, [aria-disabled="true"], [data-disabled]) {
+  cursor: not-allowed;
+}
+
 /* Estilização dos inputs de data e hora para ter um visual mais consistente */
-input[type="date"]::-webkit-calendar-picker-indicator,
-input[type="time"]::-webkit-calendar-picker-indicator {
+input[type="date"]:enabled::-webkit-calendar-picker-indicator,
+input[type="time"]:enabled::-webkit-calendar-picker-indicator {
   cursor: pointer;
   opacity: 0.5;
   transition: opacity 0.2s ease;
 }
 
-input[type="date"]::-webkit-calendar-picker-indicator:hover,
-input[type="time"]::-webkit-calendar-picker-indicator:hover {
+input[type="date"]:enabled::-webkit-calendar-picker-indicator:hover,
+input[type="time"]:enabled::-webkit-calendar-picker-indicator:hover {
   opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes private-page-enter {
+    from { opacity: .72; }
+    to { opacity: 1; }
+  }
+
+  @keyframes settings-enter {
+    from { transform: translateY(5px); }
+    to { transform: translateY(0); }
+  }
+
+  .private-page {
+    animation: private-page-enter 150ms ease-out;
+  }
+
+  .settings-content {
+    animation: settings-enter 160ms ease-out;
+  }
 }

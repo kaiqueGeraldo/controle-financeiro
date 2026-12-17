@@ -1,23 +1,40 @@
+import { monetaryAggregate } from "@/utils/monetaryAggregate";
+import { PrivacyBlur } from "@/components/ui/privacyBlur";
+import { useUser } from "@/hooks/useUser";
 import { formatCurrency } from "@/utils/format";
 import { Check, Pencil, X } from "lucide-react";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 interface PlanningFooterProps {
   income: number;
-  expenses: number;
-  remaining: number;
-  onUpdateIncome: (val: number) => Promise<void>;
+  expenses: number | null;
+  remaining: number | null;
+  onUpdateIncome: (val: number) => Promise<void | boolean>;
 }
 
 export function PlanningFooter({ income, expenses, remaining, onUpdateIncome }: PlanningFooterProps) {
+  const { user } = useUser();
+  const hidden = !!user?.privacyMode;
   const [isEditing, setIsEditing] = useState(false);
   const [tempIncome, setTempIncome] = useState("");
 
+  const editButton = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(false);
+  useLayoutEffect(() => {
+    if (wasEditing.current && !isEditing) editButton.current?.focus();
+    wasEditing.current = isEditing;
+  }, [isEditing]);
+
+  const [saving, setSaving] = useState(false);
+  const incomeValue = Number(tempIncome);
+  const valid = tempIncome.trim() !== "" && incomeValue >= 0 && monetaryAggregate([incomeValue]) !== null;
   const handleSave = async () => {
-    const valor = Number(tempIncome);
-    if (!isNaN(valor)) {
-      await onUpdateIncome(valor);
-      setIsEditing(false);
+    if (hidden || saving || !valid) return;
+    setSaving(true);
+    try {
+      if (await onUpdateIncome(incomeValue) !== false) setIsEditing(false);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -37,30 +54,33 @@ export function PlanningFooter({ income, expenses, remaining, onUpdateIncome }: 
               <span className="hidden sm:inline">Receita Estimada</span>
               <span className="sm:hidden">Receitas</span>
             </span>
-            {!isEditing && (
-              <button onClick={startEditing} className="text-text-muted hover:text-text-main transition p-0.5 rounded cursor-pointer hidden sm:block">
-                <Pencil size={12} />
-              </button>
-            )}
           </div>
 
-          {isEditing ? (
-            <div className="flex items-center gap-1 md:gap-2 mt-1">
+          {hidden ? <PrivacyBlur>{formatCurrency(income)}</PrivacyBlur> : isEditing ? (
+            <div
+              className="flex items-center gap-1 md:gap-2 mt-1"
+              onKeyDown={event => {
+                if (saving || event.key !== "Escape") return;
+                event.preventDefault();
+                setIsEditing(false);
+              }}
+            >
               <input
-                type="number"
+                aria-label="Receita estimada"
+                type="number" min="0" step="0.01" disabled={saving} aria-invalid={!valid}
                 value={tempIncome}
                 onChange={(e) => setTempIncome(e.target.value)}
                 className="w-20 md:w-24 bg-bg-surface-hover border border-border-divider text-text-main text-xs rounded p-1 px-2 outline-none focus:border-emerald-500"
                 autoFocus
               />
-              <button onClick={handleSave} className="text-emerald-500"><Check size={16} /></button>
-              <button onClick={() => setIsEditing(false)} className="text-rose-500"><X size={16} /></button>
+              <button aria-label="Salvar receita" disabled={!valid || saving} onClick={handleSave} className="text-emerald-500"><Check size={16} /></button>
+              <button aria-label="Cancelar edição da receita" disabled={saving} onClick={() => setIsEditing(false)} className="text-rose-500"><X size={16} /></button>
             </div>
           ) : (
-            <span onClick={startEditing} className="text-sm md:text-xl font-bold text-emerald-500 cursor-pointer flex items-center gap-1">
+            <button ref={editButton} type="button" aria-label={`Editar receita estimada de ${formatCurrency(income)}`} onClick={startEditing} className="text-sm md:text-xl font-bold text-emerald-500 cursor-pointer flex items-center gap-1">
               {formatCurrency(income)}
-              <Pencil size={10} className="sm:hidden text-text-muted" />
-            </span>
+              <Pencil size={12} className="text-text-muted" />
+            </button>
           )}
         </div>
 
@@ -73,7 +93,7 @@ export function PlanningFooter({ income, expenses, remaining, onUpdateIncome }: 
             <span className="sm:hidden">Despesas</span>
           </span>
           <span className="text-sm md:text-xl font-bold text-rose-500">
-            {formatCurrency(expenses)}
+            <PrivacyBlur>{expenses === null ? "—" : formatCurrency(expenses)}</PrivacyBlur>
           </span>
         </div>
 
@@ -85,9 +105,8 @@ export function PlanningFooter({ income, expenses, remaining, onUpdateIncome }: 
             <span className="hidden sm:inline">Sobra Prevista</span>
             <span className="sm:hidden">Sobra</span>
           </span>
-          <span className={`text-base md:text-2xl font-bold whitespace-nowrap ${remaining >= 0 ? "text-blue-400" : "text-rose-400"}`}>
-            {remaining > 0 ? "+" : ""}
-            {formatCurrency(remaining)}
+          <span className={`text-base md:text-2xl font-bold whitespace-nowrap ${hidden || remaining === null ? "text-text-main" : remaining >= 0 ? "text-blue-400" : "text-rose-400"}`}>
+            <PrivacyBlur>{remaining === null ? "—" : (remaining > 0 ? "+" : "") + formatCurrency(remaining)}</PrivacyBlur>
           </span>
         </div>
         

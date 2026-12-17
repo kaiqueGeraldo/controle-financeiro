@@ -89,6 +89,7 @@ export function NewCardModal({
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Novo Cartão de Crédito">
       <form onSubmit={handleSubmit} className="space-y-4 mt-2">
+        <p className="text-sm text-text-muted">Escolha a conta de saída ao pagar cada fatura.</p>
         <div>
           <label className="text-xs text-text-muted font-bold uppercase ml-1">
             Nome do Cartão

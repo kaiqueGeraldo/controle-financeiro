@@ -114,6 +114,20 @@ describe("CF-014: metas, investimentos, hábitos e resumo anual", () => {
     expect(screen.getAllByText("R$ 1.300,00")).toHaveLength(2);
   });
 
+  test("CF037: só troca de ano após confirmar o descarte de uma nota alterada", () => {
+    fixture.annual = { ...fixture.annual, noteContent: "Rascunho ainda não salvo" };
+    render(<AnnualSummaryScreen />);
+    const previous = screen.getByRole("button", { name: "Ano anterior" });
+    fireEvent.click(previous);
+    expect(fixture.annual.setYear).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Voltar" }));
+    expect(screen.getByText("Rascunho ainda não salvo")).toBeTruthy();
+    fireEvent.click(previous);
+    fireEvent.click(screen.getByRole("button", { name: "Descartar" }));
+    expect(fixture.annual.setYear).toHaveBeenCalledWith(2025);
+    expect(fixture.annual.saveNote).not.toHaveBeenCalled();
+  });
+
   test("falha ao salvar nota conserva o editor e o texto para nova tentativa", async () => {
     render(
       <AnnualNotepad

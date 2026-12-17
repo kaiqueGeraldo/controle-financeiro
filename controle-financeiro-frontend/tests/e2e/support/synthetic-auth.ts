@@ -34,4 +34,5 @@ export async function registerSyntheticUser(
   await page.locator('input[name="confirmarSenha"]').fill(user.password);
   await page.getByRole("button", { name: "Criar Conta" }).click();
   await expect(page).toHaveURL(/\/$/);
+  await page.getByRole("dialog", { name: "Vamos organizar seu ponto de partida?" }).getByRole("button", { name: "Fazer mais tarde", exact: true }).click();
 }

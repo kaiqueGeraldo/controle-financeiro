@@ -28,7 +28,7 @@ public interface CardRefundRepository extends JpaRepository<CardRefund, UUID> {
                            @Param("startDate") LocalDate startDate,
                            @Param("endDate") LocalDate endDate);
 
-    @Query(value = "SELECT r FROM CardRefund r WHERE r.card.user.id = :userId "
+    @Query(value = "SELECT r FROM CardRefund r JOIN FETCH r.card LEFT JOIN FETCH r.category WHERE r.card.user.id = :userId "
             + "AND r.refundDate BETWEEN :startDate AND :endDate ORDER BY r.refundDate, r.id",
             countQuery = "SELECT COUNT(r) FROM CardRefund r WHERE r.card.user.id = :userId "
                     + "AND r.refundDate BETWEEN :startDate AND :endDate")

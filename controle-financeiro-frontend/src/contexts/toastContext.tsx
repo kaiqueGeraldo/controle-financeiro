@@ -51,8 +51,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     [addToast],
   );
 
+  const value = useMemo(() => ({ toast: toastHelpers }), [toastHelpers]);
+
   return (
-    <ToastContext.Provider value={{ toast: toastHelpers }}>
+    <ToastContext.Provider value={value}>
       {children}
 
       {/* Toast Container*/}
@@ -61,6 +63,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           {toasts.map((t) => (
             <motion.div
               key={t.id}
+              role={t.type === "error" ? "alert" : undefined}
               initial={{ opacity: 0, y: -20, scale: 0.9 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.2 } }}

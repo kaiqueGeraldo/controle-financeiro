@@ -20,6 +20,12 @@ export const accountService = {
       body: JSON.stringify(data),
     });
   },
+  setArchived: (id: string, archived: boolean) =>
+    apiRequest<void>(`/accounts/${id}/archive`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ archived }),
+    }),
   delete: async (id: string) => {
     return apiRequest(`/accounts/${id}`, { method: "DELETE" });
   },

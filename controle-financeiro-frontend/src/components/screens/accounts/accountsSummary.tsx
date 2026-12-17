@@ -24,14 +24,12 @@ export function AccountsSummary({
         </div>
         <div className="min-w-0 [overflow-wrap:anywhere]">
           <p className="text-xs text-text-muted uppercase font-bold">
-            Subtotal de ativos conhecidos
+            {valuationComplete ? "Total em ativos" : "Ativos avaliados"}
           </p>
           <PrivacyBlur className="text-xl font-bold text-text-main">
             {total===null?"Posição indisponível":formatCurrency(total)}
           </PrivacyBlur>
-          <p className="text-xs text-text-muted mt-1">
-            {valuationComplete ? "Dívida e crédito de cartões não incluídos." : "Há investimentos sem avaliação; total completo indisponível. Dívida e crédito de cartões não incluídos."}
-          </p>
+
         </div>
       </div>
 
@@ -42,7 +40,7 @@ export function AccountsSummary({
         </div>
         <div className="min-w-0 [overflow-wrap:anywhere]">
           <p className="text-xs text-text-muted uppercase font-bold">
-            Conta Corrente
+            Conta corrente e dinheiro
           </p>
           <PrivacyBlur className="text-xl font-bold text-blue-400">
             {checking===null?"Posição indisponível":formatCurrency(checking)}
@@ -60,7 +58,7 @@ export function AccountsSummary({
             Investimentos avaliados
           </p>
           <PrivacyBlur className="text-xl font-bold text-purple-400">
-            {invested===null?"Indisponível: total fora da faixa":formatCurrency(invested)}
+            {invested===null?"—":formatCurrency(invested)}
           </PrivacyBlur>
         </div>
       </div>

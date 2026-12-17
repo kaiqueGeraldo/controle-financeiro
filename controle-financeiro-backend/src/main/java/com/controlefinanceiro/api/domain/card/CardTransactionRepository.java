@@ -109,7 +109,7 @@ public interface CardTransactionRepository extends JpaRepository<CardTransaction
                                      @Param("startDate") LocalDate startDate,
                                      @Param("endDate") LocalDate endDate);
 
-    @Query(value = "SELECT c FROM CardTransaction c JOIN FETCH c.invoice i "
+    @Query(value = "SELECT c FROM CardTransaction c JOIN FETCH c.invoice i JOIN FETCH i.card LEFT JOIN FETCH c.category "
             + "WHERE i.card.user.id = :userId AND c.origin = com.controlefinanceiro.api.domain.card.CardTransactionOrigin.PURCHASE "
             + "AND c.date BETWEEN :startDate AND :endDate ORDER BY c.date, c.id",
             countQuery = "SELECT COUNT(c) FROM CardTransaction c JOIN c.invoice i "

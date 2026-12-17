@@ -15,7 +15,7 @@ vi.mock("framer-motion", async () => {
   const { createElement } = await import("react");
   const motionProps = new Set([
     "animate",
-    "exit",
+    "exit", "variants",
     "initial",
     "layoutId",
     "transition",
@@ -24,6 +24,8 @@ vi.mock("framer-motion", async () => {
   ]);
 
   return {
+    useIsPresent: () => true,
+    useReducedMotion: () => false,
     AnimatePresence: ({ children }: { children: React.ReactNode }) => children,
     motion: new Proxy(
       {},

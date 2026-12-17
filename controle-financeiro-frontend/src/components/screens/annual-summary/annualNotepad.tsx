@@ -1,3 +1,4 @@
+import { useUser } from "@/hooks/useUser";
 import { PrivacyBlur } from "@/components/ui/privacyBlur";
 import { Loader2, Pencil, Save, StickyNote } from "lucide-react";
 import { useRef, useState } from "react";
@@ -15,6 +16,7 @@ export function AnnualNotepad(props: AnnualNotepadProps) {
 }
 
 function AnnualNoteEditor({ year, content, isSaving, onContentChange, onSave }: AnnualNotepadProps) {
+  const hidden = !!useUser().user?.privacyMode;
   const [isEditing, setIsEditing] = useState(false);
   const editVersion = useRef(0);
 
@@ -33,15 +35,16 @@ function AnnualNoteEditor({ year, content, isSaving, onContentChange, onSave }: 
             <button 
               onClick={isEditing ? handleSave : () => setIsEditing(true)}
               aria-label={isEditing ? "Salvar nota" : "Editar nota"}
-              disabled={isSaving}
+              disabled={isSaving || hidden}
               className="p-2 hover:bg-yellow-500/10 rounded-lg transition cursor-pointer text-text-notepad"
             >
               {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : (isEditing ? <Save className="w-4 h-4" /> : <Pencil className="w-4 h-4" />)}
             </button>
         </div>
 
-        {isEditing ? (
+        {isEditing && !hidden ? (
           <textarea 
+            aria-label={`Nota de ${year}`}
             value={content}
             onChange={(e) => { editVersion.current++; onContentChange(e.target.value); }}
             className="w-full flex-1 min-h-0 bg-transparent resize-none focus:outline-none text-text-notepad-two/90 font-medium leading-relaxed custom-scroll pr-2"
@@ -50,7 +53,7 @@ function AnnualNoteEditor({ year, content, isSaving, onContentChange, onSave }: 
           />
         ) : (
           <div 
-            onDoubleClick={() => setIsEditing(true)}
+            onDoubleClick={() => { if (!hidden) setIsEditing(true); }}
             className="w-full flex-1 min-h-0 text-text-notepad-two/80 font-medium leading-relaxed whitespace-pre-line overflow-y-auto custom-scroll cursor-text pr-2"
           >
             {content ? <PrivacyBlur>{content}</PrivacyBlur> : <span className="opacity-50 italic">Clique no lápis para adicionar notas.</span>}
@@ -58,7 +61,7 @@ function AnnualNoteEditor({ year, content, isSaving, onContentChange, onSave }: 
         )}
         
         <div className="mt-4 pt-4 border-t border-yellow-500/10 text-[10px] text-text-notepad/40 text-center uppercase tracking-widest font-bold shrink-0">
-          {isEditing ? (isSaving ? "Salvando versão enviada..." : "Edição em andamento — salve para confirmar") : `Notas salvas para ${year}`}
+          {isEditing && !hidden ? (isSaving ? "Salvando versão enviada..." : "Edição em andamento — salve para confirmar") : `Notas salvas para ${year}`}
         </div>
     </div>
   );

@@ -1,9 +1,12 @@
-import { compactWallTime, informedTime, normalizeTransaction } from "@/services/temporal";
+import { transactionPresentation } from "./transactionPresentation";
+import { compactWallTime, informedTime } from "@/services/temporal";
 import { Account, Category, Transaction, CreateTransactionDTO } from "@/types";
 import { formatCalendarDate } from "@/utils/date";
 import { formatCurrency } from "@/utils/format";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
+import { useUser } from "@/hooks/useUser";
 import { PrivacyBlur } from "@/components/ui/privacyBlur";
+import { DialogLayer, dialogPanel } from "@/components/ui/dialogMotion";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Calendar,
@@ -52,6 +55,8 @@ export function TransactionDetails({
   onDelete,
   onCommand,
 }: TransactionDetailsProps) {
+  const { user } = useUser();
+  const privateMode = !!user?.privacyMode;
   const [isEditing, setIsEditing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [timeChanged, setTimeChanged] = useState(false);
@@ -90,7 +95,7 @@ export function TransactionDetails({
 
   const handleSave = async (e: React.SyntheticEvent) => {
     e.preventDefault();
-    if (!transaction) return;
+    if (!transaction || !isEditing || privateMode || isSaving) return;
     setIsSaving(true);
     try {
       const { time, ...fields } = formData;
@@ -103,7 +108,11 @@ export function TransactionDetails({
     }
   };
 
-  const temporal = transaction ? normalizeTransaction(transaction) : null;
+  const presentation = transaction && transactionPresentation(transaction);
+  const cash = presentation?.cash;
+  const forecastLabel = transaction?.status === "PENDING" || transaction?.status === "PARTIALLY_SETTLED" ||
+    transaction?.status === "FULFILLED" || transaction?.status === "CANCELLED" ? presentation?.label : null;
+  const incoming = cash != null && cash > 0;
   const isSystemManaged = transaction?.isSystemManaged === true;
   const isForecast = transaction?.status === "PENDING" || transaction?.status === "PARTIALLY_SETTLED";
   const canEdit = !isSystemManaged && !transaction?.operationId && !transaction?.reversedAmount && (transaction?.status === "PENDING" || transaction?.status === "SETTLED" || !transaction?.status);
@@ -112,22 +121,19 @@ export function TransactionDetails({
   return (
     <AnimatePresence>
       {isOpen && transaction && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+        <DialogLayer className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
             onClick={closeDetails}
-            className="absolute inset-0 bg-bg-base/80 backdrop-blur-sm cursor-pointer"
+            className="absolute inset-0 bg-bg-base/80 cursor-pointer"
           />
 
           <motion.form
+            variants={dialogPanel}
             ref={dialogRef}
             role="dialog"
             aria-modal="true"
             aria-label={`Detalhes de ${transaction.description}`}
             tabIndex={-1}
-            layoutId={`extract-card-container-${transaction.id}`}
             onSubmit={handleSave}
             className="w-full max-w-lg bg-bg-surface border border-border-divider rounded-3xl overflow-hidden shadow-2xl relative z-10 flex flex-col max-h-[90vh]"
           >
@@ -144,17 +150,16 @@ export function TransactionDetails({
               </button>
 
               <div className="flex gap-5">
-                <motion.div
-                  layoutId={`extract-icon-${transaction.id}`}
-                  className={`w-16 h-16 rounded-2xl flex items-center justify-center shrink-0 ${transaction.type === "INCOME" ? "bg-emerald-500/10 text-emerald-500" : "bg-rose-500/10 text-rose-500"}`}
+                <div
+                  className={`w-16 h-16 rounded-2xl flex items-center justify-center shrink-0 ${!cash ? "bg-bg-base text-text-muted" : incoming ? "bg-emerald-500/10 text-emerald-500" : "bg-rose-500/10 text-rose-500"}`}
                 >
-                  {transaction.type === "INCOME" ? "+" : "-"}
-                </motion.div>
+                  {!cash ? "—" : incoming ? "+" : "-"}
+                </div>
 
                 <div className="flex-1 pt-1">
                   <div className="flex items-center gap-2 mb-1">
                     <p className="text-text-muted text-xs uppercase font-bold tracking-wider">
-                      {transaction.type === "INCOME" ? "Entrada" : "Saída"}
+                      {forecastLabel ?? (cash == null ? "Caixa indisponível" : cash === 0 ? "Sem efeito no caixa" : incoming ? "Entrada" : "Saída")}
                     </p>
                     {isSystemManaged && (
                       <span className="flex items-center gap-1 text-[9px] bg-blue-500/10 text-blue-400 border border-blue-500/20 px-1.5 py-0.5 rounded uppercase font-bold tracking-wider">
@@ -177,21 +182,20 @@ export function TransactionDetails({
                       required
                     />
                   ) : (
-                    <motion.h3
-                      layoutId={`extract-title-${transaction.id}`}
+                    <h3
                       className="text-2xl font-bold text-text-main leading-tight"
                     >
                       {transaction.description}
-                    </motion.h3>
+                    </h3>
                   )}
                 </div>
               </div>
 
               <div className="mt-6">
                 <p className="text-text-muted text-xs uppercase font-bold mb-1">
-                  Valor
+                  {isEditing ? "Valor" : forecastLabel ? "Valor original" : presentation?.secondary ? "Valor bruto" : "Valor"}
                 </p>
-                {isEditing && !isSystemManaged ? (
+                {isEditing && !isSystemManaged && !privateMode ? (
                   <div className="relative">
                     <span className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted font-bold">
                       R$
@@ -212,33 +216,28 @@ export function TransactionDetails({
                     />
                   </div>
                 ) : (
-                  <motion.p
-                    layoutId={`extract-amount-${transaction.id}`}
-                    className={`text-3xl sm:text-4xl [overflow-wrap:anywhere] font-bold ${transaction.type === "INCOME" ? "text-emerald-500" : "text-text-main"}`}
+                  <p
+                    className={`text-3xl sm:text-4xl [overflow-wrap:anywhere] font-bold ${incoming ? "text-emerald-500" : "text-text-main"}`}
                   >
                     <PrivacyBlur>{formatCurrency(
                       Number(formData.amount || transaction.amount),
                     )}</PrivacyBlur>
-                  </motion.p>
+                  </p>
+                )}
+                {!isEditing && !forecastLabel && cash != null && presentation?.secondary && (
+                  <PrivacyBlur className="text-sm text-text-muted">Líquido em caixa: {presentation.amount}</PrivacyBlur>
+                )}
+                {!isEditing && transaction.status === "PARTIALLY_SETTLED" && (
+                  <PrivacyBlur className="text-sm text-text-muted">{presentation?.amount}</PrivacyBlur>
                 )}
               </div>
             </div>
 
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ delay: 0.1 }}
+            <div
               className="p-6 space-y-4 overflow-y-auto custom-scroll flex-1 bg-bg-base/50"
             >
-              <p className="text-sm">Situação: {transaction.status ?? (transaction.isPaid?"Realizado":"Previsto")}</p>
-              {transaction.cashDelta !== undefined && <p className="text-sm">Efeito no caixa: {transaction.cashDelta === null ? "Indisponível: direção desconhecida" : <PrivacyBlur className="inline-flex">{formatCurrency(transaction.cashDelta)}</PrivacyBlur>}. Valor bruto do fato: <PrivacyBlur className="inline-flex">{formatCurrency(transaction.amount)}</PrivacyBlur>.</p>}
               {transaction.dueDate&&<p className="text-sm">Vencimento previsto: {formatCalendarDate(transaction.dueDate)}</p>}
-              <p className="text-sm">Restante {isForecast?"previsto":"reversível"}: <PrivacyBlur className="inline-flex">{formatCurrency(transaction.remainingAmount??transaction.amount)}</PrivacyBlur></p>
               {transaction.reason&&<p className="text-sm break-words">Motivo: {transaction.reason}</p>}
-              {transaction.settlementOfId&&<p className="text-xs break-all">Baixa vinculada à previsão {transaction.settlementOfId}</p>}
-              {transaction.realizationOfId&&<p className="text-xs break-all">Realização vinculada à previsão {transaction.realizationOfId}</p>}
-              {transaction.reversalOfId&&<p className="text-xs break-all">Estorno vinculado ao lançamento {transaction.reversalOfId}</p>}
               <div className="flex gap-4">
                 <div className="flex-1 flex items-center justify-between p-3 bg-bg-surface rounded-xl border border-border-divider transition-colors hover:border-border-divider">
                   <div className="flex items-center gap-3 text-text-muted">
@@ -336,14 +335,12 @@ export function TransactionDetails({
                     ))}
                   </select>
                 ) : (
-                  <span className="text-text-main font-bold text-sm">
+                  <span className="min-w-0 pl-2 text-right text-text-main font-bold text-sm [overflow-wrap:anywhere]">
                     {contaDisplay}
                   </span>
                 )}
               </div>
-              {temporal?.legacyCreatedAtRaw && <p className="text-xs text-text-muted break-all">Valor legado: {temporal.legacyCreatedAtRaw} · Fuso desconhecido</p>}
-              <p className="text-xs text-text-muted break-all">Registro do servidor: {temporal?.recordedAt ?? "Indisponível"}</p>
-            </motion.div>
+            </div>
             <div className="p-6 border-t border-border-divider bg-bg-surface grid grid-cols-2 gap-4">
               {isSystemManaged ? (
                 <div className="col-span-2 text-center text-xs text-text-muted py-3 bg-bg-base/50 rounded-xl border border-border-divider border-dashed">
@@ -366,7 +363,8 @@ export function TransactionDetails({
                   </button>
                   <button
                     type="submit"
-                    disabled={isSaving}
+                    disabled={isSaving || privateMode}
+                    title={privateMode ? "Desative a privacidade para salvar" : undefined}
                     className="py-3 rounded-xl font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-emerald-900/20 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isSaving ? (
@@ -380,8 +378,8 @@ export function TransactionDetails({
                 </>
               ) : (
                 <>
-                  {isForecast&&onCommand&&<button type="button" onClick={()=>onCommand(transaction.type==="TRANSFER"?"realizeTransfer":"settle")} className="col-span-2 py-3 rounded-xl bg-emerald-600 text-white font-bold">{transaction.type==="TRANSFER"?"Realizar transferência prevista":"Baixar previsão"}</button>}
-                  {canReverse&&onCommand&&<button type="button" onClick={()=>onCommand("reverse")} className="col-span-2 py-3 rounded-xl bg-rose-500/10 text-rose-500 font-bold">Estornar parcial ou total</button>}
+                  {isForecast&&onCommand&&<button type="button" disabled={privateMode} title={privateMode ? "Desative a privacidade para continuar" : undefined} onClick={()=>onCommand(transaction.type==="TRANSFER"?"realizeTransfer":"settle")} className="col-span-2 py-3 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl bg-emerald-600 text-white font-bold">{transaction.type==="TRANSFER"?"Realizar transferência prevista":"Baixar previsão"}</button>}
+                  {canReverse&&onCommand&&<button type="button" disabled={privateMode} title={privateMode ? "Desative a privacidade para continuar" : undefined} onClick={()=>onCommand("reverse")} className="col-span-2 py-3 disabled:opacity-50 disabled:cursor-not-allowed rounded-xl bg-rose-500/10 text-rose-500 font-bold">Estornar parcial ou total</button>}
                   {isForecast&&
                   <button
                     type="button"
@@ -392,6 +390,8 @@ export function TransactionDetails({
                   </button>}
                   {canEdit&&
                   <button
+                    disabled={privateMode}
+                    title={privateMode ? "Desative a privacidade para editar" : undefined}
                     type="button"
                     onClick={(event) => {
                       event.preventDefault();
@@ -400,16 +400,15 @@ export function TransactionDetails({
                       setTimeChanged(false);
                       setIsEditing(true);
                     }}
-                    className="py-3 rounded-xl font-bold bg-bg-surface-hover hover:bg-bg-button-hover text-text-main transition cursor-pointer"
+                    className="py-3 rounded-xl font-bold bg-bg-surface-hover hover:bg-bg-button-hover text-text-main transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     Editar
                   </button>}
-                  {!isForecast&&!canReverse&&!canEdit&&<p className="col-span-2 text-xs text-text-muted">Registro preservado para auditoria.</p>}
                 </>
               )}
             </div>
           </motion.form>
-        </div>
+        </DialogLayer>
       )}
     </AnimatePresence>
   );

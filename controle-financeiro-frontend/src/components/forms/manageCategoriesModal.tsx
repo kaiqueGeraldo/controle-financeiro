@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { DataLoadError } from "@/components/screens/dashboard/dataLoadError";
 import { Modal } from "@/components/ui/modal";
 import { Category, TransactionType } from "@/types";
 import { useFinanceData } from "@/hooks/useFinanceData";
@@ -70,6 +71,8 @@ export function ManageCategoriesModal({
     updateCategory,
     deleteCategory,
     isLoading: isFinanceLoading,
+    error: loadError,
+    refresh,
   } = useFinanceData();
   const [view, setView] = useState<"LIST" | "FORM">("LIST");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -116,6 +119,7 @@ export function ManageCategoriesModal({
 
   const handleSave = async (e: React.SyntheticEvent) => {
     e.preventDefault();
+    if (isSaving) return;
     setErrorMessage(null);
     setIsSaving(true);
 
@@ -134,13 +138,17 @@ export function ManageCategoriesModal({
   };
 
   const handleDelete = async () => {
-    if (!categoryToDelete) return;
+    if (!categoryToDelete || isSaving) return;
+    setIsSaving(true);
     setErrorMessage(null);
     try {
       await deleteCategory(categoryToDelete);
       setCategoryToDelete(null);
     } catch {
+      setCategoryToDelete(null);
       setErrorMessage("Erro ao excluir categoria.");
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -158,7 +166,7 @@ export function ManageCategoriesModal({
 
   return (
     <>
-      <Modal isOpen={isOpen} onClose={onClose} title="Categorias">
+      <Modal isOpen={isOpen} onClose={() => { if (!isSaving) onClose(); }} title="Categorias">
         <div className="mt-4 min-h-87.5 max-h-[75vh] overflow-y-auto custom-scroll overscroll-contain px-1 pb-4">
           {/* MENSAGEM DE ERRO INLINE */}
           {errorMessage && (
@@ -170,7 +178,11 @@ export function ManageCategoriesModal({
             </div>
           )}
 
-          {view === "LIST" ? (
+          {view === "LIST" && loadError ? (
+            <DataLoadError onRetry={() => refresh()} isRetrying={isFinanceLoading} />
+          ) : view === "LIST" && isFinanceLoading && categories.length === 0 ? (
+            <p role="status" className="py-10 text-center text-text-muted">Carregando categorias…</p>
+          ) : view === "LIST" ? (
             <div className="space-y-4">
               <button
                 onClick={() => handleOpenForm()}
@@ -208,7 +220,7 @@ export function ManageCategoriesModal({
                     </div>
 
                     {/* Ações */}
-                    <div className="flex gap-1 opacity-100 md:opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+                    <div className="flex gap-1 shrink-0">
                       <button
                         onClick={() => handleOpenForm(cat)}
                         className="p-1.5 text-text-muted hover:text-text-main bg-bg-base border border-border-divider rounded-lg transition cursor-pointer"
@@ -312,6 +324,7 @@ export function ManageCategoriesModal({
               <div className="flex gap-3 pt-2">
                 <button
                   type="button"
+                  disabled={isSaving}
                   onClick={() => setView("LIST")}
                   className="flex-1 py-3 bg-bg-surface-hover text-text-main font-bold rounded-xl hover:bg-bg-button-hover transition cursor-pointer"
                 >
@@ -337,7 +350,8 @@ export function ManageCategoriesModal({
       {/* Modal de Confirmação de Exclusão Aninhado */}
       <ConfirmationModal
         isOpen={!!categoryToDelete}
-        onClose={() => setCategoryToDelete(null)}
+        isLoading={isSaving}
+        onClose={() => { if (!isSaving) setCategoryToDelete(null); }}
         onConfirm={handleDelete}
         title="Excluir Categoria"
         message="As transações atreladas a esta categoria não serão apagadas, mas ficarão sem categoria. Confirma a exclusão?"

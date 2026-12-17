@@ -6,6 +6,7 @@ import {
   useCallback,
   ReactNode,
   useMemo,
+  useRef,
 } from "react";
 import { accountService } from "@/services/accountService";
 import { categoryService } from "@/services/categoryService";
@@ -24,6 +25,7 @@ interface FinanceContextType {
   accountPosition:AccountPosition|null;
   isLoading: boolean;
   error: Error | null;
+  refreshReferences: () => Promise<void>;
   refresh: (requireSuccess?: boolean) => Promise<void>;
   createCategory: (data: CreateCategoryDTO) => Promise<void>;
   updateCategory: (
@@ -43,16 +45,19 @@ export function notifyOnboardingCompleted(owner: string, operationId: string) {
   }));
 }
 
-export function FinanceProvider({ children }: { children: ReactNode }) {
+export function FinanceProvider({ children, active = true, categoriesOnly = false }: { children: ReactNode; active?: boolean; categoriesOnly?: boolean }) {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [accountPosition,setAccountPosition]=useState<AccountPosition|null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
   const { user, isLoading: isLoadingUser } = useUser();
-  const userId = user?.id;
+  const userId = active ? user?.id : undefined;
   const requests = useRequestCoordinator(userId);
 
+  // Per-provider memory only. Balance and position are always read together.
+  const categoryExpiry = useRef(0);
+  const readRevision = useRef(0);
   const fetchData = useCallback(
     async (requireSuccess = false) => {
       if (isLoadingUser || !userId) {
@@ -61,23 +66,29 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         return;
       }
 
+      readRevision.current++;
       const request = requests.begin("finance-data");
       setIsLoading(true);
       setError(null);
       try {
         const [accountsResult, categoriesResult, positionResult] = await Promise.all([
-          accountService.getAll(request.signal),
-          categoryService.getAll(undefined, request.signal),
-          accountService.getPosition(request.signal),
+          categoriesOnly ? null : accountService.getAll(request.signal),
+          requireSuccess || Date.now() >= categoryExpiry.current
+            ? categoryService.getAll(undefined, request.signal)
+            : null,
+          categoriesOnly ? null : accountService.getPosition(request.signal),
         ]);
 
         if (!request.isCurrent()) {
           if (requireSuccess) throw new Error("Leitura de contas substituída; atualize novamente.");
           return;
         }
-        setAccounts(accountsResult.data ?? []);
-        setAccountPosition(positionResult.data);
-        setCategories(categoriesResult.data ?? []);
+        if (accountsResult) setAccounts(accountsResult.data ?? []);
+        if (positionResult) setAccountPosition(positionResult.data);
+        if (categoriesResult) {
+          setCategories(categoriesResult.data ?? []);
+          categoryExpiry.current = Date.now() + 5 * 60_000;
+        }
       } catch (error: unknown) {
         if (request.isCurrent() && !isAbortError(error)) {
           setError(
@@ -99,12 +110,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         request.finish();
       }
     },
-    [userId, isLoadingUser, requests],
+    [userId, isLoadingUser, requests, categoriesOnly],
   );
 
   useEffect(() => {
     setAccounts([]);
     setAccountPosition(null);
+    categoryExpiry.current = 0;
     setCategories([]);
     setError(null);
 
@@ -118,17 +130,31 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const refreshedReceipts = new Set<string>();
-    const handleRefresh = () => { void fetchData(); };
+    // Batch only synchronous invalidations. A later write needs a fresh read,
+    // even if the previous request is still running.
+    let queued = false;
+    let disposed = false;
+    const handleRefresh = () => {
+      if (queued) return;
+      queued = true;
+      const revision = readRevision.current;
+      void Promise.resolve().then(() => {
+        queued = false;
+        if (!disposed && revision === readRevision.current) void fetchData();
+      });
+    };
     const handleOnboardingCompleted = (event: Event) => {
       const receipt = (event as CustomEvent<OnboardingCompletion>).detail;
       if (!receipt || receipt.owner !== userId || refreshedReceipts.has(receipt.operationId)) return;
 
       refreshedReceipts.add(receipt.operationId);
+      categoryExpiry.current = 0;
       handleRefresh();
     };
     window.addEventListener("refreshFinance", handleRefresh);
     window.addEventListener(onboardingCompletedEvent, handleOnboardingCompleted);
     return () => {
+      disposed = true;
       window.removeEventListener("refreshFinance", handleRefresh);
       window.removeEventListener(onboardingCompletedEvent, handleOnboardingCompleted);
     };
@@ -137,6 +163,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const saldoTotal = useMemo(() => {
     return !accountPosition || accountPosition.outsideSupportedRange ? null : Number(accountPosition.totalBalance);
   }, [accountPosition]);
+
+  const reloadCategories = useCallback(async () => {
+    categoryExpiry.current = 0;
+    await fetchData();
+  }, [fetchData]);
 
   const { mutate: createCategory } = useOptimisticMutation({
     mutationFn: (data: CreateCategoryDTO) => categoryService.create(data),
@@ -149,9 +180,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       setCategories((current) =>
         current.filter((category) => category.id !== context.temporaryId),
       );
-      await fetchData();
+      await reloadCategories();
     },
-    onSuccess: () => fetchData(),
+    onSuccess: reloadCategories,
     getMutationKey: () => "create-category",
     scopeKey: userId,
   });
@@ -176,10 +207,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           ),
         );
       }
-      await fetchData();
+      await reloadCategories();
     },
     onSuccess: async () => {
-      await fetchData();
+      await reloadCategories();
       window.dispatchEvent(new Event("refreshExtract"));
     },
     getMutationKey: ({ id }) => id,
@@ -208,9 +239,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           return restored;
         });
       }
-      await fetchData();
+      await reloadCategories();
     },
-    onSuccess: () => {
+    onSuccess: async () => {
+      await reloadCategories();
       window.dispatchEvent(new Event("refreshExtract"));
     },
     getMutationKey: (id) => id,
@@ -226,6 +258,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       isLoading,
       error,
       refresh: fetchData,
+      refreshReferences: reloadCategories,
       createCategory: async (data: CreateCategoryDTO) => {
         await createCategory(data);
       },
@@ -244,6 +277,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       isLoading,
       error,
       fetchData,
+      reloadCategories,
       createCategory,
       updateCategory,
       deleteCategory,

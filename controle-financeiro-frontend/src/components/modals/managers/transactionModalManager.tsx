@@ -2,17 +2,17 @@
 
 import { NewTransactionModal } from "@/components/forms/newTransactionModal";
 import { ConfirmationModal } from "@/components/modals/confirmModal";
-import { useTransactionModals } from "@/contexts/modals/transactionModalContext";
+import { useTransactionModalState } from "@/contexts/modals/transactionModalContext";
 import { useFinanceData } from "@/hooks/useFinanceData";
 import { transactionService } from "@/services/transactionService";
 
 export function TransactionModalManager() {
-  const modals = useTransactionModals();
+  const modals = useTransactionModalState();
   const finance = useFinanceData();
 
   return (
     <>
-      {modals.isNewTransactionOpen && <NewTransactionModal
+      <NewTransactionModal
         isOpen={modals.isNewTransactionOpen}
         onClose={modals.closeNewTransaction}
         onSuccess={finance.refresh}
@@ -20,8 +20,8 @@ export function TransactionModalManager() {
         categories={finance.categories}
         isLoadingData={finance.isLoading}
         dataError={finance.error}
-        onReloadData={finance.refresh}
-      />}
+        onReloadData={finance.refreshReferences}
+      />
 
       <ConfirmationModal
         isOpen={!!modals.transactionToDeleteId}

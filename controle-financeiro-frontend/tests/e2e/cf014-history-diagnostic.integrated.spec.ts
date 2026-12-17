@@ -32,7 +32,13 @@ async function observation(page:Page){
     while(stack.length){const current=stack.pop()!;if(current.type?.name==='InvestmentDetails'){consumer={historyIds:current.memoizedProps.history.map(r=>r.id),isHistoryLoading:current.memoizedProps.isHistoryLoading,assetId:current.memoizedProps.asset.id};break;}if(current.sibling)stack.push(current.sibling);if(current.child)stack.push(current.child);}
     const b=el.querySelector('button'),r=b?.getBoundingClientRect();
     const hit=r?document.elementFromPoint(r.x+r.width/2,r.y+r.height/2):null;
-    return {time:performance.now(),timeline:document.timeline.currentTime,timeOrigin:performance.timeOrigin,dateNow:Date.now(),visibility:document.visibilityState,focus:document.hasFocus(),rows:el.querySelectorAll('[title="Compensar operação"]').length,consumer,ancestors,animations:el.getAnimations({subtree:true}).map(a=>({playState:a.playState,currentTime:a.currentTime,startTime:a.startTime,playbackRate:a.playbackRate,timing:a.effect?.getComputedTiming(),keyframes:a.effect instanceof KeyframeEffect?a.effect.getKeyframes():null})),hit:hit?.outerHTML.slice(0,250)};
+    // The backdrop layer owns opacity. The history and the panel can be opaque
+    // while the complete dialog is still transparent.
+    const layer=el.closest('[role="dialog"]')?.parentElement;
+    const fade=layer?.getAnimations().find(animation=>animation.effect instanceof KeyframeEffect &&
+      animation.effect.target===layer && animation.effect.getKeyframes().some(frame=>frame.opacity!==undefined));
+    const dialogLayer=layer?{opacity:getComputedStyle(layer).opacity,currentTime:fade?.currentTime??null,startTime:fade?.startTime??null}:null;
+    return {dialogLayer,time:performance.now(),timeline:document.timeline.currentTime,timeOrigin:performance.timeOrigin,dateNow:Date.now(),visibility:document.visibilityState,focus:document.hasFocus(),rows:el.querySelectorAll('[title="Compensar operação"]').length,consumer,ancestors,animations:el.getAnimations({subtree:true}).map(a=>({playState:a.playState,currentTime:a.currentTime,startTime:a.startTime,playbackRate:a.playbackRate,timing:a.effect?.getComputedTiming(),keyframes:a.effect instanceof KeyframeEffect?a.effect.getKeyframes():null})),hit:hit?.outerHTML.slice(0,250)};
   });
 }
 
@@ -41,7 +47,10 @@ test('CF014 diagnóstico delimitado: SQL → HTTP → estado → DOM → pintura
   for(const fixed of [true,false]){
     const context=await browser.newContext({baseURL:'http://127.0.0.1:3107',locale:'pt-BR',timezoneId:'America/Sao_Paulo',reducedMotion:'no-preference'});
     const page=await context.newPage();
-    await login(page,fixed);
+    // Exercise the fixed civil date across reloads without accumulating a prior
+    // document's performance clock. The controlled clock comparison is below.
+    if(fixed)await setCivilDateOnly(page,new Date('2027-01-15T12:00:00Z'));
+    await login(page,false);
     // Tracing starts after authentication: no credentials or auth response bodies.
     await context.tracing.start({screenshots:true,snapshots:true,sources:false});
     let financialWrites=0;
@@ -71,8 +80,10 @@ test('CF014 diagnóstico delimitado: SQL → HTTP → estado → DOM → pintura
         interaction=await observation(page);
         await page.screenshot({path:path.join(dir,prefix+'-scroll.png')});
       }
-      report.push({fixed,...scenario,initial,samples,final,painted,interaction,responses:[...responses],financialWrites});
+      report.push({fixed,clock:fixed?'civil-date-only':'native',...scenario,initial,samples,final,painted,interaction,responses:[...responses],financialWrites});
       await writeFile(path.join(dir,'observations.json'),JSON.stringify(report,null,2));
+      if(fixed)expect(initial.dateNow).toBe(1800014400000);
+      expect(painted).toBe(true);
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
     }
@@ -104,7 +115,12 @@ for(const mode of ['playwright-clock','native','civil-date-only'] as const){
     const initial=await observation(page);
     await page.screenshot({path:path.join(dir,mode+'-causal-initial.png')});
     let assertionPassed=true;
-    try{await expect(region(page)).toHaveCSS('opacity','1');}catch{assertionPassed=false;}
+    try {
+      await expect.poll(async()=>{
+        const state=await observation(page);
+        return state.ancestors.every(a=>a.opacity==='1'&&a.visibility==='visible'&&a.display!=='none');
+      }).toBe(true);
+    } catch {assertionPassed=false;}
     const final=await observation(page);
     await page.screenshot({path:path.join(dir,mode+'-causal-final.png')});
     await writeFile(path.join(dir,mode+'-causal.json'),JSON.stringify({mode,variable:'previous-document elapsed >= 25000ms',initial,final,assertionPassed},null,2));
@@ -112,8 +128,9 @@ for(const mode of ['playwright-clock','native','civil-date-only'] as const){
     expect(assertionPassed).toBe(mode!=='playwright-clock');
     if(mode==='playwright-clock'){
       expect(initial.time-Number(initial.timeline)).toBeGreaterThan(20000);
-      expect(Number(initial.animations[0].currentTime)).toBeLessThan(-20000);
-      expect(final.ancestors[0].opacity).toBe('0');
+      expect(Number(initial.dialogLayer?.currentTime)).toBeLessThan(-20000);
+      expect(final.dialogLayer?.opacity).toBe('0');
+      expect(final.ancestors[0].opacity).toBe('1');
     }else{
       // History and its parent modal animate independently. Observe their completion,
       // retaining the same exact paint predicate and existing expect timeout.
@@ -184,7 +201,8 @@ test('CF014 harness civil: resposta real retida, reabertura, reload e interaçã
         if(phase==='reload')await page.reload();
         await opener.click();await expect(page.getByTitle('Compensar operação')).toHaveCount(8);
       }
-      await expect(region(page)).toHaveCSS('opacity','1');
+      await expect.poll(async()=>(await observation(page)).ancestors.every(a=>
+        a.opacity==='1'&&a.visibility==='visible'&&a.display!=='none')).toBe(true);
       const state=await observation(page);
       expect(state.consumer?.historyIds).toEqual(body.map(row=>row.id));
       expect(state.consumer?.isHistoryLoading).toBe(false);

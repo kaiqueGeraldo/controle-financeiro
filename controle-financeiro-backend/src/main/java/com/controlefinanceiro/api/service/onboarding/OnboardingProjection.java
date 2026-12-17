@@ -144,7 +144,7 @@ public final class OnboardingProjection {
                 else if(!cards.containsKey(k)) throw new DraftProblem(404,"REFERENCE_NOT_FOUND");
                 if(action.equals("INITIALIZE_EMPTY")) {
                     JsonNode card=cards.get(k);String id=item.at("/ref/id").asText();
-                    if(card.path("opened").asBoolean() || card.path("used").asBoolean() || decimal(card.get("credit_balance")).signum()!=0) throw new DraftProblem(409,"SOURCE_CHANGED");
+                    if(card.path("is_archived").asBoolean() || card.path("opened").asBoolean() || card.path("used").asBoolean() || decimal(card.get("credit_balance")).signum()!=0) throw new DraftProblem(409,"SOURCE_CHANGED");
                     if(!cardLines.getOrDefault(id,List.of()).isEmpty())throw new DraftProblem(409,"SOURCE_CHANGED");
                 }
                 if(item.has("opening")) for(JsonNode part:item.path("opening").path("futureInstallments")) mappingPreview.add(node("tempId",part.path("tempId").asText(),"kind","INSTALLMENT","action","CREATE","existingId",null));

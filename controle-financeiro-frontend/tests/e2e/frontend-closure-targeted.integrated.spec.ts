@@ -11,7 +11,7 @@ test('C: privacidade deve ocultar saldo monetário de conta arquivada',async({pa
  expect((await page.request.delete('/api/accounts/'+a.id)).ok()).toBe(true);
  expect((await page.request.patch('/api/users/me/preferences',{data:{privacyMode:true}})).ok()).toBe(true);
  await page.setViewportSize({width:360,height:800});await page.goto('/contas');
- const section=page.getByRole('region',{name:'Posição de contas arquivadas'});await expect(section).toBeVisible();
+ await page.getByRole('button',{name:'Sobre as contas arquivadas'}).click();const section=page.getByRole('region',{name:'Posição de contas arquivadas'});await expect(section).toBeVisible();
  await page.screenshot({path:path.join(dir,'C-private-archived.png'),fullPage:true});
  const actual=await section.getByText(/1\.234,56/).evaluate(el=>({text:el.textContent,color:getComputedStyle(el).color,opacity:getComputedStyle(el).opacity,filter:getComputedStyle(el).filter}));
  await writeFile(path.join(dir,'C-private-archived.json'),JSON.stringify(actual,null,2));

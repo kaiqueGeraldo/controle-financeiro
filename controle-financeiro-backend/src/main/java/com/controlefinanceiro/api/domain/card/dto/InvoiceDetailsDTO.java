@@ -15,5 +15,8 @@ public record InvoiceDetailsDTO(
         BigDecimal carriedAmount,
         LocalDate dueDate,
         LocalDate closingDate,
-        List<CardTransactionDTO> transactions
-) {}
+        List<CardTransactionDTO> transactions,
+        List<Payment> payments
+) {
+    public record Payment(UUID id, UUID accountId, BigDecimal amount, LocalDate date, boolean prepayment) {}
+}

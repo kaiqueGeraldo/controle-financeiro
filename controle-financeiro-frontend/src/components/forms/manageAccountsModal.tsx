@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { PrivacyBlur } from "@/components/ui/privacyBlur";
+import { ConfirmationModal } from "@/components/modals/confirmModal";
 import { Modal } from "@/components/ui/modal";
 import { accountService } from "@/services/accountService";
 import { cardService } from "@/services/cardService";
@@ -8,7 +10,7 @@ import { Account, AccountType } from "@/types";
 import {
   Loader2,
   Plus,
-  Trash2,
+  Archive,
   Wallet,
   Building2,
   PiggyBank,
@@ -129,7 +131,7 @@ export function ManageAccountsModal({
         setAccBalance("");
         setHasCreditCard(false);
         toast.error(
-          "Conta criada, mas erro ao vincular cartão. Adicione o cartão na tela de Cartões.",
+          "Conta criada, mas erro ao criar cartão. Adicione o cartão na tela de Cartões.",
         );
       } else {
         toast.error(
@@ -145,14 +147,19 @@ export function ManageAccountsModal({
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (!confirm("Tem certeza? Isso pode afetar seu histórico.")) return;
+  const [archiveTarget, setArchiveTarget] = useState<Account | null>(null);
+  const handleArchive = async () => {
+    if (!archiveTarget) return;
+    const { id } = archiveTarget;
     try {
-      await accountService.delete(id);
-      fetchAccounts();
-      onUpdate();
+      await accountService.setArchived(id, true);
+      toast.success("Conta arquivada. Para reativar, acesse Configurações → Itens arquivados.");
     } catch {
-      toast.error("Erro ao excluir conta.");
+      toast.error("Não foi possível confirmar o arquivamento. Confira a lista.");
+    } finally {
+      setArchiveTarget(null);
+      void fetchAccounts();
+      onUpdate();
     }
   };
 
@@ -170,6 +177,7 @@ export function ManageAccountsModal({
   };
 
   return (
+    <>
     <Modal isOpen={isOpen} onClose={onClose} title="Gerenciar Contas">
       <div className="space-y-6 max-h-[80vh] overflow-y-auto custom-scroll px-1">
         {/* Formulário de Criação */}
@@ -237,7 +245,7 @@ export function ManageAccountsModal({
                 <span
                   className={`text-sm ${hasCreditCard ? "text-purple-400 font-bold" : "text-text-muted"}`}
                 >
-                  Vincular Cartão de Crédito
+                  Criar também um cartão de crédito
                 </span>
               </button>
 
@@ -401,17 +409,17 @@ export function ManageAccountsModal({
                   </div>
                 </div>
                 <div className="flex items-center gap-4">
-                  <span className="text-sm font-mono text-text-main">
+                  <PrivacyBlur className="text-sm font-mono text-text-main">
                     {acc.balance.toLocaleString("pt-BR", {
                       style: "currency",
                       currency: "BRL",
                     })}
-                  </span>
-                  <button
-                    onClick={() => handleDelete(acc.id)}
+                  </PrivacyBlur>
+                  <button type="button" aria-label={`Arquivar conta ${acc.name}`}
+                    onClick={() => setArchiveTarget(acc)}
                     className="text-text-muted hover:text-rose-500 transition"
                   >
-                    <Trash2 size={16} />
+                    <Archive size={16} />
                   </button>
                 </div>
               </div>
@@ -420,5 +428,15 @@ export function ManageAccountsModal({
         </div>
       </div>
     </Modal>
+    <ConfirmationModal
+      isOpen={isOpen && !!archiveTarget}
+      blockCloseWhileSaving
+      onClose={() => setArchiveTarget(null)}
+      title="Arquivar conta"
+      message={`Arquivar ${archiveTarget?.name}? O saldo e o histórico serão preservados.`}
+      confirmText="Arquivar"
+      onConfirm={handleArchive}
+    />
+    </>
   );
 }

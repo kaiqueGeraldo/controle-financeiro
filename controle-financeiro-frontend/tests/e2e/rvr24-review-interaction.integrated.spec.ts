@@ -2,6 +2,7 @@ import {expect,test,type Page} from '@playwright/test';
 import {writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {registerSyntheticUser,syntheticUser} from './support/synthetic-auth';
+import {setCivilDateOnly} from './support/civil-date-clock';
 const dir=process.env.CF_REVIEW_EVIDENCE!;
 function gate(){let release!:()=>void;const promise=new Promise<void>(r=>{release=r;});return {promise,release};}
 async function post(page:Page,url:string,data:unknown){const r=await page.request.post('/api'+url,{data});expect(r.ok(),await r.text()).toBe(true);return r.json();}
@@ -21,7 +22,7 @@ async function painted(page:Page){
 }
 
 for(const mode of ['late-recovery'] as const)test(`Revisor RVR24 interação real: ${mode}`,async({page})=>{
-  await page.clock.setFixedTime(new Date('2027-01-15T12:00:00Z'));
+  await setCivilDateOnly(page,new Date('2027-01-15T12:00:00Z'));
   await registerSyntheticUser(page,syntheticUser('A',process.env.CF_E2E_NAMESPACE+'-'+mode));
   const account=await post(page,'/accounts',{name:'Conta ciclo',type:'CHECKING',initialBalance:1000,color:'BLUE'});
   const a=await post(page,'/investments',{ticker:'CICLOA',name:'Ciclo A',type:'OTHER'});

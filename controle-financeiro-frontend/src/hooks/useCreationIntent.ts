@@ -7,7 +7,7 @@ import { ApiError } from "@/services/api";
 import { CreationCommand, CreationKind, parseSavedCreation, recoverCreation, SavedCreation } from "@/services/creationIntent";
 import { validateCreationResponse } from "@/services/creationResult";
 
-export type CreationOutcome = "confirmed" | "unknown" | "rejected" | "obsolete" | "ignored";
+export type CreationOutcome = "confirmed" | "unknown" | "rejected" | "referenceMissing" | "obsolete" | "ignored";
 
 type State = { pending: SavedCreation | null; busy: boolean; message: string; blocked: boolean };
 const empty: State = { pending: null, busy: false, message: "", blocked: true };
@@ -69,7 +69,14 @@ function creationStore(ownerId: string | undefined, kind: CreationKind) {
       }
       catch (error) {
         // Only a first, definitive rejection permits editing into a new intention.
-        if (current() && error instanceof ApiError && [400, 403, 422].includes(error.status) && !error.requiresReconciliation) complete(current);
+        if (current() && error instanceof ApiError && !error.requiresReconciliation) {
+          if (kind === "TRANSACTION_CREATE" && error.status === 404 &&
+              error.code === "TRANSACTION_CREATE_REFERENCE_NOT_FOUND") {
+            complete(current);
+            return "referenceMissing";
+          }
+          if ([400, 403, 422].includes(error.status)) complete(current);
+        }
         throw error;
       }
       return complete(current);

@@ -7,12 +7,15 @@ import {
 import { Account } from "@/types";
 import { ChevronDown, Filter } from "lucide-react";
 
+const types = ["todos", "INCOME", "EXPENSE", "TRANSFER"] as const;
+type FilterType = (typeof types)[number];
+
 interface ExtractFiltersProps {
   accounts: Account[];
   filterAccountId: string;
   setFilterAccountId: (id: string) => void;
-  filterType: "todos" | "INCOME" | "EXPENSE" | "TRANSFER";
-  setFilterType: (type: "todos" | "INCOME" | "EXPENSE" | "TRANSFER") => void;
+  filterType: FilterType;
+  setFilterType: (type: FilterType) => void;
 }
 
 export function ExtractFilters({
@@ -25,40 +28,48 @@ export function ExtractFilters({
   
   const selectedAccountName = filterAccountId === "todas" 
     ? "Todas as Contas" 
-    : accounts.find(a => a.id === filterAccountId)?.name || "Todas as Contas";
+    : accounts.find(a => a.id === filterAccountId)?.name || "Conta selecionada";
 
   return (
     <div className="flex flex-col md:flex-row gap-3 items-center justify-between w-full">
       
       {/* Filtro de Tipo */}
-      <div className="flex p-1 bg-bg-surface border border-border-divider rounded-xl w-full md:w-auto">
-        {(["todos", "INCOME", "EXPENSE", "TRANSFER"] as const).map((type) => (
-          <button
-            key={type}
-            aria-label={type==="TRANSFER"?"Transferências":undefined}
-            onClick={() => setFilterType(type)}
-            className={`flex-1 md:flex-none px-4 py-1.5 rounded-lg text-sm font-medium transition-all cursor-pointer ${
-              filterType === type
-                ? type === "INCOME" 
-                    ? "bg-emerald-500/10 text-emerald-500 shadow-sm"
-                    : type === "EXPENSE"
-                        ? "bg-rose-500/10 text-rose-500 shadow-sm"
-                        : "bg-bg-surface-hover text-text-main shadow-sm"
-                : "text-text-muted hover:text-text-main"
+      <div className="w-full rounded-xl border border-border-divider bg-bg-surface p-1 md:w-96 md:shrink-0">
+        <div className="relative grid grid-cols-4">
+          <span
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-y-0 left-0 w-1/4 rounded-lg shadow-sm motion-safe:transition-[transform,background-color] motion-safe:duration-150 motion-safe:ease-out ${
+              filterType === "INCOME" ? "bg-emerald-500/10" :
+              filterType === "EXPENSE" ? "bg-rose-500/10" : "bg-bg-surface-hover"
             }`}
-          >
-            {type === "todos" ? "Tudo" : type === "INCOME" ? "Entradas" : type==="TRANSFER"?"Transf.":"Saídas"}
-          </button>
-        ))}
+            style={{ transform: `translateX(${types.indexOf(filterType) * 100}%)` }}
+          />
+          {types.map(type => (
+            <button
+              key={type}
+              type="button"
+              aria-pressed={filterType === type}
+              aria-label={type === "TRANSFER" ? "Transferências" : undefined}
+              onClick={() => setFilterType(type)}
+              className={`relative min-w-0 cursor-pointer rounded-lg py-2 text-xs font-medium sm:text-sm ${
+                filterType !== type ? "text-text-muted hover:text-text-main" :
+                type === "INCOME" ? "text-emerald-500" :
+                type === "EXPENSE" ? "text-rose-500" : "text-text-main"
+              }`}
+            >
+              {type === "todos" ? "Tudo" : type === "INCOME" ? "Entradas" : type === "TRANSFER" ? "Transf." : "Saídas"}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Dropdown de Conta */}
       <DropdownMenu>
-        <DropdownMenuTrigger className="w-full md:w-64 outline-none group">
+        <DropdownMenuTrigger className="w-full min-w-0 md:w-auto md:min-w-64 focus-visible:outline-2 focus-visible:outline-emerald-500 group">
           <div className="relative w-full bg-bg-surface border border-border-divider group-hover:border-border-divider group-hover:bg-bg-surface-hover/50 transition-all text-text-main text-sm rounded-xl pl-9 pr-4 py-2.5 flex items-center justify-between cursor-pointer">
             <Filter className="absolute left-3 w-4 h-4 text-text-muted" />
-            <span className="truncate">{selectedAccountName}</span>
-            <ChevronDown className="w-4 h-4 text-text-muted ml-2 group-data-[state=open]:rotate-180 transition-transform" />
+            <span className="min-w-0 text-left [overflow-wrap:anywhere]">{selectedAccountName}</span>
+            <ChevronDown className="w-4 h-4 shrink-0 text-text-muted ml-2 group-data-[state=open]:rotate-180 transition-transform" />
           </div>
         </DropdownMenuTrigger>
         <DropdownMenuContent className="w-(--radix-dropdown-menu-trigger-width) bg-bg-surface border border-border-divider text-text-main z-50">
@@ -74,8 +85,8 @@ export function ExtractFilters({
               onClick={() => setFilterAccountId(acc.id)}
               className="cursor-pointer focus:bg-bg-surface-hover focus:text-text-main flex items-center justify-between py-2.5"
             >
-              <span>{acc.name}</span>
-              {filterAccountId === acc.id && <div className="w-1.5 h-1.5 rounded-full bg-emerald-500" />}
+              <span className="min-w-0 [overflow-wrap:anywhere]">{acc.name}</span>
+              {filterAccountId === acc.id && <div className="w-1.5 h-1.5 shrink-0 rounded-full bg-emerald-500" />}
             </DropdownMenuItem>
           ))}
         </DropdownMenuContent>

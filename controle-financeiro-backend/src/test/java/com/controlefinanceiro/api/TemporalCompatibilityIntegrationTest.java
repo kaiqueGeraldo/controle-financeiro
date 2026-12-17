@@ -190,7 +190,7 @@ class TemporalCompatibilityIntegrationTest extends PostgresIntegrationTest {
         byte[] bytes = mvc.perform(get("/transactions/export").header("Authorization",auth))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
         try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(bytes))) {
-            var sheet = workbook.getSheetAt(0);
+            var sheet = workbook.getSheet("Dados completos");
             assertThat(sheet.getRow(8).getCell(1).getStringCellValue()).isEqualTo("23:30:45");
             assertThat(sheet.getRow(9).getCell(1).getStringCellValue()).isEqualTo("00:00:00");
             assertThat(sheet.getRow(10).getCell(1).getStringCellValue()).isEqualTo("—");

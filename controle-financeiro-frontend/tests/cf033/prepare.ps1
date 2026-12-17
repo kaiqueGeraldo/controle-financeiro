@@ -26,7 +26,7 @@ foreach($name in @('src','.mvn','mvnw','mvnw.cmd','pom.xml')){
 $manifest=[ordered]@{repo=$repo;runtime=$runtime;head=(git -C $repo rev-parse HEAD);branch=(git -C $repo branch --show-current);readme=(Get-FileHash -LiteralPath "$repo/README.md" -Algorithm SHA256).Hash;created=(Get-Date).ToString('o');node=(& node --version);dependencyJunction="$repo/controle-financeiro-frontend/node_modules"}
 $manifest | ConvertTo-Json | Set-Content -LiteralPath "$runtime/manifest.json"
 # Copy only the approved synthetic E01 fixture, never the repository README or environment files.
-Copy-Item -LiteralPath "$repo/tasks/evidencias/CF-028/examples.json" -Destination "$runtime/e01.json"
+Copy-Item -LiteralPath "$repo/controle-financeiro-frontend/tests/fixtures/onboarding/examples.json" -Destination "$runtime/e01.json"
 Write-Output "Runtime prepared: $runtime"
 
 Add-Content -LiteralPath "$runtime/frontend/tests/cf032/journeys.spec.ts" -Value 'import {registerCf033Probes} from "../cf033/probes"; registerCf033Probes();'

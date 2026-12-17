@@ -1,17 +1,20 @@
 "use client";
 
+import { monetaryAggregate } from "@/utils/monetaryAggregate";
+
 import {
   createContext,
   useContext,
   useState,
   useEffect,
+  useLayoutEffect,
   useCallback,
   ReactNode,
   useRef,
   useMemo,
 } from "react";
 import { planningService } from "@/services/planningService";
-import { categoryService } from "@/services/categoryService";
+import { useFinanceData } from "@/hooks/useFinanceData";
 import { PlanItem, Category } from "@/types";
 import { useUserContext } from "./userContext";
 import { shiftMonth } from "@/utils/date";
@@ -41,11 +44,18 @@ const PlanningContext = createContext<PlanningContextType | undefined>(
   undefined,
 );
 
-export function PlanningProvider({ children }: { children: ReactNode }) {
-  const [dateRef, setDateRef] = useState(new Date());
+export function PlanningProvider({ children, active = true, selectedMonth, onSelectMonth }: {
+  active?: boolean;
+  children: ReactNode;
+  selectedMonth?: Date;
+  onSelectMonth?: (date: Date) => void;
+}) {
+  const [localMonth, setLocalMonth] = useState(() => new Date());
+  const dateRef = selectedMonth ?? localMonth;
   const [items, setItems] = useState<PlanItem[]>([]);
   const [incomeForecast, setIncomeForecast] = useState(0);
-  const [categories, setCategories] = useState<Category[]>([]);
+  const { categories: allCategories, error: categoryError, isLoading: loadingCategories, refresh: reloadCategories } = useFinanceData();
+  const categories = useMemo(() => allCategories.filter(c => c.type === "EXPENSE" && !c.id.startsWith("temp-")), [allCategories]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
 
@@ -55,9 +65,8 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
 
   // --- CACHE DE MEMÓRIA E CONTROLE DE DEBOUNCE ---
   const planCache = useRef<
-    Record<string, { items: PlanItem[]; incomeForecast: number }>
+    Record<string, { items: PlanItem[]; incomeForecast: number; expiresAt: number }>
   >({});
-  const categoryCache = useRef<Record<string, Category[]>>({});
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const timerResolveRef = useRef<(() => void) | null>(null);
 
@@ -82,7 +91,6 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
       const month = dateRef.getMonth() + 1;
       const year = dateRef.getFullYear();
       const cacheKey = `${userId}:${month}-${year}`;
-      const cachedCategories = categoryCache.current[userId];
       cancelScheduledFetch();
       requests.invalidate("planning");
       setError(null);
@@ -90,11 +98,10 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
       if (
         !invalidateCache &&
         planCache.current[cacheKey] &&
-        cachedCategories
+        Date.now() < planCache.current[cacheKey].expiresAt
       ) {
         setItems(planCache.current[cacheKey].items);
         setIncomeForecast(planCache.current[cacheKey].incomeForecast);
-        setCategories(cachedCategories);
         setIsLoading(false);
         return;
       }
@@ -114,39 +121,25 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
           timerResolveRef.current = null;
 
           try {
-            const fetchCategories = !cachedCategories;
-
-            const [plansRes, catsRes] = await Promise.all([
-              planningService.getByMonth(month, year, request.signal),
-              fetchCategories
-                ? categoryService.getAll("EXPENSE", request.signal)
-                : Promise.resolve(null),
-            ]);
+            const plansRes = await planningService.getByMonth(month, year, request.signal);
 
             if (!request.isCurrent()) {
               if (requireSuccess) reject(new Error("Leitura do planejamento substituída."));
               return;
             }
 
-            if (plansRes?.data) {
-              setItems(plansRes.data.items || []);
-              setIncomeForecast(plansRes.data.incomeForecast || 0);
-
-              planCache.current[cacheKey] = {
-                items: plansRes.data.items || [],
-                incomeForecast: plansRes.data.incomeForecast || 0,
-              };
-            } else {
-              setItems([]);
-              setIncomeForecast(0);
+            const plan = plansRes?.data;
+            if (!Array.isArray(plan?.items) || monetaryAggregate([plan.incomeForecast]) === null ||
+              plan.items.some(item => monetaryAggregate([item?.amount]) === null)) {
+              throw new Error("Planejamento incompleto. Atualize os dados.");
             }
-
-            if (catsRes?.data) {
-              categoryCache.current[userId] = catsRes.data;
-              setCategories(catsRes.data);
-            } else if (cachedCategories) {
-              setCategories(cachedCategories);
-            }
+            setItems(plan.items);
+            setIncomeForecast(plan.incomeForecast);
+            planCache.current[cacheKey] = {
+              expiresAt: Date.now() + 60_000,
+              items: plan.items,
+              incomeForecast: plan.incomeForecast,
+            };
           } catch (error: unknown) {
             if (request.isCurrent() && !isAbortError(error)) {
               setError(error instanceof Error ? error : new Error("Falha ao carregar planejamento."));
@@ -180,9 +173,7 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setItems([]);
     setIncomeForecast(0);
-    setCategories([]);
     planCache.current = {};
-    categoryCache.current = {};
 
     if (isLoadingUser) {
       setIsLoading(true);
@@ -192,20 +183,21 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
   }, [userId, isLoadingUser]);
 
   useEffect(() => {
-    fetchData();
+    if (active) fetchData();
     return () => {
       cancelScheduledFetch();
       requests.invalidate("planning");
     };
-  }, [fetchData, cancelScheduledFetch, requests]);
+  }, [active, fetchData, cancelScheduledFetch, requests]);
 
   useEffect(() => {
+    if (!active) { planCache.current = {}; return; }
     const handleRefresh = () => {
       fetchData(true, true);
     };
     window.addEventListener("refreshPlanning", handleRefresh);
     return () => window.removeEventListener("refreshPlanning", handleRefresh);
-  }, [fetchData]);
+  }, [active, fetchData]);
 
   useEffect(() => onFinancialReconciliation(() => fetchData(true, false, true)), [fetchData]);
 
@@ -222,18 +214,29 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
     (direction: number) => {
       if (direction === -1 && !canGoBack) return;
       if (direction === 1 && !canGoForward) return;
-      setDateRef((prev) => {
-        return shiftMonth(prev, direction);
-      });
+      if (onSelectMonth) onSelectMonth(shiftMonth(dateRef, direction));
+      else setLocalMonth(prev => shiftMonth(prev, direction));
     },
-    [canGoBack, canGoForward],
+    [canGoBack, canGoForward, dateRef, onSelectMonth],
   );
+
+  // A write may finish after navigation. Never issue a read for an obsolete month.
+  const committedRead = useRef<typeof fetchData | null>(null);
+  useLayoutEffect(() => {
+    committedRead.current = active ? fetchData : null;
+    return () => { committedRead.current = null; };
+  }, [active, fetchData]);
 
   const handleRefreshPlanning = useCallback(
     async (invalidateCache = true, isBackground = true) => {
+      if (categoryError) await reloadCategories();
+      if (committedRead.current !== fetchData) {
+        if (invalidateCache) planCache.current = {};
+        return;
+      }
       await fetchData(invalidateCache, isBackground);
     },
-    [fetchData],
+    [categoryError, reloadCategories, fetchData],
   );
 
   const contextValue = useMemo(
@@ -241,8 +244,8 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
       items,
       incomeForecast,
       categories,
-      isLoading,
-      error,
+      isLoading: isLoading || !!loadingCategories,
+      error: error ?? categoryError ?? null,
       dateRef,
       changeMonth: handleChangeMonth,
       refreshPlanning: handleRefreshPlanning,
@@ -255,6 +258,8 @@ export function PlanningProvider({ children }: { children: ReactNode }) {
       categories,
       isLoading,
       error,
+      loadingCategories,
+      categoryError,
       dateRef,
       handleChangeMonth,
       handleRefreshPlanning,

@@ -107,7 +107,7 @@ export function registerRemediationProbes() {
     for(const [description,time,cell] of [["S4 exact seconds","12:34:56","12:34:56"],["S4 zero seconds","12:34:00","12:34:00"],["S4 missing time",null,"—"]] as const) {
       expect(entries.find(t=>t.description===description)?.time).toBe(time);
       expect(rows(state.transactions).find(t=>t.description===description)?.time).toBe(time);
-      const line=(book["Extrato Financeiro"] as unknown[][]).find(row=>row[2]===description)!;
+      const line=(book["Dados completos"] as unknown[][]).find(row=>row[2]===description)!;
       expect(line[0]).toBe("22/10/2026");expect(line[1]).toBe(cell);expect(line[6]).toBe("1.23");
     }
     await save("S4-time-evidence",{entries,state,book});

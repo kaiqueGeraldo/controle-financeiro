@@ -44,16 +44,33 @@ test('B/C: preferências persistidas, erro recuperável, privacidade e valores',
  await post(page,'/accounts',{name:'Conta com valor extenso',type:'CHECKING',initialBalance:1234567.89,color:'#10b981'});
  await page.setViewportSize({width:768,height:1024});await page.goto('/configuracoes');
  const privacy=page.getByRole('switch',{name:'Modo Privacidade'});await expect(privacy).toHaveAttribute('aria-checked','false');
- await privacy.focus();await page.keyboard.press('Space');await expect(privacy).toHaveAttribute('aria-checked','true');
+ const preferenceResponse=()=>page.waitForResponse(response=>new URL(response.url()).pathname==='/api/users/me/preferences'&&response.request().method()==='PATCH');
+ await privacy.focus();
+ const [enabled]=await Promise.all([preferenceResponse(),page.keyboard.press('Space')]);
+ expect(enabled.ok()).toBe(true);await expect(privacy).toHaveAttribute('aria-checked','true');
  await page.reload();await expect(privacy).toHaveAttribute('aria-checked','true');
  await page.route('**/api/users/me/preferences',route=>route.fulfill({status:503,contentType:'application/json',body:'{"message":"Falha sintética"}'}));
- await privacy.click();await expect(page.getByRole('alert').filter({hasText:'Erro ao alterar preferência'})).toContainText('Erro ao alterar preferência');await expect(privacy).toHaveAttribute('aria-checked','true');
+ const [failed]=await Promise.all([preferenceResponse(),privacy.click()]);
+ expect(failed.status()).toBe(503);
+ const warning='Valores ocultos nesta tela. Não foi possível salvar a preferência.';
+ await expect(page.getByRole('alert').filter({hasText:warning})).toHaveText(warning);
+ await expect(privacy).toHaveAttribute('aria-checked','true');
  await shot(page,'B-preference-error');await page.unroute('**/api/users/me/preferences');
  await page.goto('/contas');await expect(page.getByText('Conta sintética longa privacidade',{exact:true})).toBeVisible();
+ const masked=page.getByText(/125,45|1\.234\.567,89/);
+ await expect(masked.first()).toBeAttached();
+ expect(await masked.count()).toBeGreaterThanOrEqual(2);
+ for(const value of await masked.all()){
+   await expect(value).toHaveCSS('color','rgba(0, 0, 0, 0)');
+   expect(await value.evaluate(el=>!!el.closest('[aria-hidden="true"]'))).toBe(true);
+ }
+ expect(await page.locator('main').first().ariaSnapshot()).not.toMatch(/125,45|1\.234\.567,89/);
  await shot(page,'C-accounts-private');
  const styles=await page.getByText(/125,45/).evaluateAll(nodes=>nodes.map(n=>({text:n.textContent,color:getComputedStyle(n).color,background:getComputedStyle(n).backgroundColor})));
  await writeFile(path.join(dir,'C-privacy-styles.json'),JSON.stringify(styles,null,2));
- await page.goto('/configuracoes');await privacy.click();await expect(privacy).toHaveAttribute('aria-checked','false');await page.reload();await expect(privacy).toHaveAttribute('aria-checked','false');
+ await page.goto('/configuracoes');await expect(privacy).toHaveAttribute('aria-checked','true');
+ const [disabled]=await Promise.all([preferenceResponse(),privacy.click()]);
+ expect(disabled.ok()).toBe(true);await expect(privacy).toHaveAttribute('aria-checked','false');await page.reload();await expect(privacy).toHaveAttribute('aria-checked','false');
  await page.setViewportSize({width:360,height:800});await page.goto('/contas');await expect(page.getByText(/125,45/).first()).toBeVisible();await shot(page,'C-accounts-money-mobile');
  const persisted=await (await page.request.get('/api/accounts')).json();expect(persisted.find((x:{id:string})=>x.id===a.id).balance).toBe(-125.45);
 });

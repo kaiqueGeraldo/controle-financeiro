@@ -3,8 +3,10 @@
 import { ChangePasswordModal } from "@/components/forms/changePasswordModal";
 import { ConfigDashboardModal } from "@/components/forms/configDashboardModal";
 import { EditProfileModal } from "@/components/forms/editProfileModal";
+import { FinanceProvider } from "@/contexts/financeContext";
 import { ManageCategoriesModal } from "@/components/forms/manageCategoriesModal";
 import { ConfirmationModal } from "@/components/modals/confirmModal";
+import { ArchivedItems } from "@/components/screens/configuracoes/archivedItems";
 import { ProfileSection } from "@/components/screens/configuracoes/profileSection";
 import {
   NotificationsSection,
@@ -16,12 +18,14 @@ import { useAuth } from "@/hooks/useAuth";
 import { useSidebar } from "@/hooks/useSidebar";
 import { useUser } from "@/hooks/useUser";
 import { transactionService } from "@/services/transactionService";
+import Link from "next/link";
 import { userService } from "@/services/userService";
-import { AlertCircle, ArrowLeft, CheckCircle2, Info } from "lucide-react";
+import { AlertCircle, ArrowLeft, CheckCircle2, ChevronRight, Info, ListChecks } from "lucide-react";
+import { beginPageExit } from "@/utils/pageMotion";
 import { useState } from "react";
 
 export default function ConfiguracoesScreen() {
-  const { user, refetchUser } = useUser();
+  const { user, refetchUser, togglePrivacy, privacyPending } = useUser();
   const { handleLogout } = useAuth();
   const { openLogout } = useAuthModals();
   const { scrolled } = useSidebar();
@@ -51,12 +55,15 @@ export default function ConfiguracoesScreen() {
   const handleTogglePreference = async (
     key: "privacyMode" | "darkMode" | "notifContas" | "notifSemanal",
   ) => {
-    if (!user || pendingPreference) return;
+    if (!user || pendingPreference || privacyPending) return;
     setPendingPreference(key);
     try {
-      const newVal = !user[key];
-      await userService.updatePreferences({ [key]: newVal });
-      await refetchUser();
+      if (key === "privacyMode") {
+        if (!await togglePrivacy()) return;
+      } else {
+        await userService.updatePreferences({ [key]: !user[key] });
+        await refetchUser();
+      }
       showFeedback("Preferência atualizada com sucesso!", "success");
     } catch {
       showFeedback("Erro ao alterar preferência", "error");
@@ -115,7 +122,7 @@ export default function ConfiguracoesScreen() {
       >
         <div className="px-6 md:px-8 max-w-3xl mx-auto flex items-center gap-4">
           <button type="button"
-            onClick={() => window.history.back()}
+            onClick={() => { beginPageExit(); window.history.back(); }}
             className="p-2 -ml-2 text-text-muted hover:text-text-main hover:bg-bg-surface-hover rounded-xl transition-colors cursor-pointer"
             aria-label="Voltar"
           >
@@ -128,7 +135,7 @@ export default function ConfiguracoesScreen() {
         </div>
       </header>
 
-      <main className="px-6 md:px-8 max-w-3xl mx-auto mt-6 space-y-8">
+      <main className="settings-content px-6 md:px-8 max-w-3xl mx-auto mt-6 space-y-8">
         {/* COMPONENTE DE FEEDBACK INLINE */}
         {feedback && (
           <div
@@ -158,23 +165,42 @@ export default function ConfiguracoesScreen() {
           onEditClick={() => setIsEditProfileOpen(true)}
         />
 
-        <PreferencesSection
-          privacyMode={user?.privacyMode || false}
-          darkMode={user?.darkMode || false}
-          onTogglePrivacy={() => handleTogglePreference("privacyMode")}
-          onToggleDark={() => handleTogglePreference("darkMode")}
-          onManageCategories={() => setIsManageCategoriesOpen(true)}
-          onConfigDashboard={() => setIsConfigDashOpen(true)}
-          pendingPreference={pendingPreference}
-        />
+        <Link href="/onboarding" onNavigate={beginPageExit}
+          className="flex items-center gap-4 rounded-2xl border border-border-divider bg-bg-surface p-4 hover:bg-bg-surface-hover/50 motion-safe:transition-colors">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-bg-surface-hover text-text-muted">
+            <ListChecks size={20} aria-hidden />
+          </span>
+          <span><strong className="block">Configuração inicial</strong>
+            <span className="text-sm text-text-muted">Organize suas contas ou retome de onde parou.</span>
+          </span>
+          <ChevronRight aria-hidden size={18} className="ml-auto shrink-0 text-text-muted" />
+        </Link>
 
-        <NotificationsSection
-          notifContas={user?.notifContas ?? true}
-          notifSemanal={user?.notifSemanal ?? true}
-          onToggleContas={() => handleTogglePreference("notifContas")}
-          onToggleSemanal={() => handleTogglePreference("notifSemanal")}
-          pendingPreference={pendingPreference}
-        />
+        {user && <ArchivedItems key={user.id} />}
+
+        {user ? (
+          <>
+            <PreferencesSection
+              privacyMode={user.privacyMode ?? true}
+              darkMode={user.darkMode || false}
+              onTogglePrivacy={() => handleTogglePreference("privacyMode")}
+              onToggleDark={() => handleTogglePreference("darkMode")}
+              onManageCategories={() => setIsManageCategoriesOpen(true)}
+              onConfigDashboard={() => setIsConfigDashOpen(true)}
+              pendingPreference={privacyPending ? "privacyMode" : pendingPreference}
+            />
+
+            <NotificationsSection
+              notifContas={user.notifContas ?? true}
+              notifSemanal={user.notifSemanal ?? true}
+              onToggleContas={() => handleTogglePreference("notifContas")}
+              onToggleSemanal={() => handleTogglePreference("notifSemanal")}
+              pendingPreference={privacyPending ? "privacyMode" : pendingPreference}
+            />
+          </>
+        ) : (
+          <p role="status" className="text-sm text-text-muted">Carregando preferências…</p>
+        )}
 
         <SecuritySection
           onChangePassword={() => setIsChangePassOpen(true)}
@@ -201,10 +227,11 @@ export default function ConfiguracoesScreen() {
         isOpen={isChangePassOpen}
         onClose={() => setIsChangePassOpen(false)}
       />
-      <ManageCategoriesModal
-        isOpen={isManageCategoriesOpen}
-        onClose={() => setIsManageCategoriesOpen(false)}
-      />
+      {isManageCategoriesOpen && user && (
+        <FinanceProvider key={user.id} categoriesOnly>
+          <ManageCategoriesModal isOpen onClose={() => setIsManageCategoriesOpen(false)} />
+        </FinanceProvider>
+      )}
       <ConfigDashboardModal
         isOpen={isConfigDashOpen}
         onClose={() => setIsConfigDashOpen(false)}

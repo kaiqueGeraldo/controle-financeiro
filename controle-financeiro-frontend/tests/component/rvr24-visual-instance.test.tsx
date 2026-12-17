@@ -2,7 +2,7 @@ import {act, fireEvent, render, screen} from '@testing-library/react';
 import {beforeEach, expect, test, vi} from 'vitest';
 import {OperationModal} from '@/components/forms/operationModal';
 
-const session = vi.hoisted(() => ({user:{id:'visual-owner'}}));
+const session = vi.hoisted(() => ({user:{id:'visual-owner',privacyMode:undefined as boolean | undefined}}));
 const toast = vi.hoisted(() => ({error:vi.fn()}));
 vi.mock('@/hooks/useUser',()=>({useUser:()=>session}));
 vi.mock('@/contexts/toastContext',()=>({useToast:()=>toast}));
@@ -15,13 +15,13 @@ function setup(fixed=false) {
   const callbacks={onClose:vi.fn(),onSuccess:vi.fn(),onReconcile:vi.fn()};
   const selected=fixed?{...asset,type:'FIXED_INCOME' as const}:asset;
   const view=render(<OperationModal isOpen asset={selected} {...callbacks}/>);
-  const show=(id:string|null,owner='visual-owner')=>{session.user={id:owner};view.rerender(<OperationModal isOpen={id!==null} asset={id?{...selected,id,ticker:id}:null} {...callbacks}/>);};
+  const show=(id:string|null,owner='visual-owner')=>{session.user={...session.user,id:owner};view.rerender(<OperationModal isOpen={id!==null} asset={id?{...selected,id,ticker:id}:null} {...callbacks}/>);};
   const submit=()=>act(()=>{fireEvent.submit(screen.getByRole('button',{name:'Confirmar Operação'}).closest('form')!);});
   if(fixed) fireEvent.change(screen.getByLabelText('Valor informado'),{target:{value:'20'}});
   else {fireEvent.change(screen.getByPlaceholderText('0'),{target:{value:'2'}});fireEvent.change(screen.getByPlaceholderText('0,00'),{target:{value:'10'}});}
   return {view,show,submit,...callbacks};
 }
-beforeEach(()=>{sessionStorage.clear();session.user={id:'visual-owner'};vi.clearAllMocks();});
+beforeEach(()=>{sessionStorage.clear();session.user={id:'visual-owner',privacyMode:undefined};vi.clearAllMocks();});
 
 test.each(['B','ABA','reopen','normal','unmount','owner','ownerABA','expired'])('RVR24-02 visual: late receipt %s',async mode=>{
   const d=deferred();const fetch=vi.fn().mockReturnValue(d.promise);vi.stubGlobal('fetch',fetch);
@@ -55,13 +55,24 @@ test.each(['recover','retry'])('RVR24-02 visual: unknown A survives; late %s res
   else expect(fetch.mock.calls[1][0]).toBe(`/api/financial-intents/${command.operationId}`);
 });
 
-test('RVR24-02 visual: late error preserves unknown A and authenticated recovery from B',async()=>{
+test.each([false, true, undefined])('RVR24-02 visual: late error preserves unknown A and authenticated recovery from B (privacyMode=%s)',async privacyMode=>{
+  session.user.privacyMode = privacyMode;
   const d=deferred();const fetch=vi.fn().mockReturnValueOnce(d.promise);vi.stubGlobal('fetch',fetch);
   const v=setup();v.submit();const saved=sessionStorage.getItem(key)!;const command=JSON.parse(saved).command;
   v.show(null);v.show('B');
   await act(async()=>d.reject(new Error('rede incerta')));
   expect(sessionStorage.getItem(key)).toBe(saved);expect(v.onClose).not.toHaveBeenCalled();expect(v.onReconcile).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole('alert').textContent).toContain('Operação anterior: A');
+  const message = screen.getByRole('alert').textContent;
+  if (privacyMode === false) {
+    expect(message).toContain('Operação anterior: A');
+    expect(message).toContain('Quantidade 2, preço 10');
+  } else {
+    expect(message).toContain('Detalhes ocultos por privacidade');
+    expect(message).not.toContain('Operação anterior: A');
+    expect(message).not.toContain(command.date);
+    expect(message).not.toContain('Quantidade 2, preço 10');
+    expect(message).not.toContain('rede incerta');
+  }
   expect((screen.getByRole('button',{name:'Confirmar Operação'}) as HTMLButtonElement).disabled).toBe(true);
   fetch.mockResolvedValueOnce(new Response(JSON.stringify({operationId:command.operationId,kind:'INVESTMENT_OPERATION',result:receipt(command)})));
   await act(async()=>fireEvent.click(screen.getByText('Consultar recibo')));

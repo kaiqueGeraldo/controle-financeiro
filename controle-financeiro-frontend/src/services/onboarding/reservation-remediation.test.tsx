@@ -6,7 +6,7 @@ import { onboardingClient } from "./client";
 import { createOnboardingFlow } from "./flow";
 import { parseReceipt, parseSummary } from "./result";
 
-const e01 = JSON.parse(readFileSync("../tasks/evidencias/CF-028/examples.json", "utf8"));
+const e01 = JSON.parse(readFileSync("tests/fixtures/onboarding/examples.json", "utf8"));
 const id = "20000000-0000-4000-8000-000000000011";
 const evidenceId = "20000000-0000-4000-8000-000000000511";
 // Same numeric policy as the production HTTP reader: counters are numbers;

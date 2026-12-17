@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
+import { ConfirmationModal } from "@/components/modals/confirmModal";
 import { AnnualBalance } from "@/components/screens/annual-summary/annualBalance";
 import { AnnualCreditCard } from "@/components/screens/annual-summary/annualCreditCard";
 import { AnnualInvestments } from "@/components/screens/annual-summary/annualInvestments";
@@ -25,6 +27,25 @@ export default function AnnualSummaryScreen() {
     isSavingNote,
     refresh,
   } = useAnnualSummary();
+  const [pendingYear, setPendingYear] = useState<number | null>(null);
+  const yearLabel = useRef<HTMLSpanElement>(null);
+  const focusYear = useRef(false);
+  useEffect(() => {
+    if (focusYear.current && yearLabel.current) {
+      focusYear.current = false;
+      yearLabel.current.focus();
+    }
+  }, [year, isLoading]);
+
+  function changeYear(nextYear: number) {
+    if (isSavingNote) return;
+    if (summary && noteContent !== (summary.note ?? "")) {
+      setPendingYear(nextYear);
+      return;
+    }
+    setYear(nextYear);
+  }
+
   const currentYear = Number(productDateString(new Date()).slice(0, 4));
   const MIN_YEAR = 2020;
   const MAX_YEAR = currentYear + 5;
@@ -65,17 +86,17 @@ export default function AnnualSummaryScreen() {
           <div className="flex items-center gap-1 md:gap-2 bg-bg-surface border border-border-divider rounded-xl p-1 shadow-sm shrink-0">
             <button
               aria-label="Ano anterior"
-              onClick={() => setYear(year - 1)}
-              disabled={year <= MIN_YEAR}
+              onClick={() => changeYear(year - 1)}
+              disabled={isSavingNote || year <= MIN_YEAR}
               className={`p-2 rounded-lg transition ${year <= MIN_YEAR ? "text-zinc-700 cursor-not-allowed" : "text-text-muted hover:text-text-main hover:bg-bg-surface-hover cursor-pointer"}`}
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <span className="font-bold text-base md:text-lg px-2 md:px-4 select-none">{year}</span>
+            <span ref={yearLabel} tabIndex={-1} className="font-bold text-base md:text-lg px-2 md:px-4 select-none">{year}</span>
             <button
               aria-label="Ano seguinte"
-              onClick={() => setYear(year + 1)}
-              disabled={year >= MAX_YEAR}
+              onClick={() => changeYear(year + 1)}
+              disabled={isSavingNote || year >= MAX_YEAR}
               className={`p-2 rounded-lg transition ${year >= MAX_YEAR ? "text-zinc-700 cursor-not-allowed" : "text-text-muted hover:text-text-main hover:bg-bg-surface-hover cursor-pointer"}`}
             >
               <ChevronRight className="w-4 h-4" />
@@ -153,6 +174,22 @@ export default function AnnualSummaryScreen() {
           </motion.div>
         )}
       </main>
+      <ConfirmationModal
+        isOpen={pendingYear !== null}
+        title="Descartar alterações na nota?"
+        message={`Ao mudar para ${pendingYear}, você perde as alterações que ainda não salvou.`}
+        cancelText="Voltar"
+        confirmText="Descartar"
+        confirmColor="bg-rose-600 hover:bg-rose-700 text-white"
+        onClose={() => setPendingYear(null)}
+        onConfirm={() => {
+          if (pendingYear !== null && !isSavingNote) {
+            focusYear.current = true;
+            setYear(pendingYear);
+          }
+          setPendingYear(null);
+        }}
+      />
     </div>
   );
 }

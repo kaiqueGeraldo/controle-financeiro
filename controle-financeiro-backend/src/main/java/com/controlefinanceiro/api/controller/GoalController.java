@@ -28,7 +28,7 @@ public class GoalController {
 
     @PostMapping
     public ResponseEntity<GoalResponseDTO> create(@RequestBody @Valid CreateGoalDTO data, @AuthenticationPrincipal User user) {
-        log.info("API: Criar Meta '{}' para usuário {}", data.title(), user.getId());
+        log.info("API: Criar meta.");
         return ResponseEntity.ok(service.create(data, user));
     }
 
@@ -38,7 +38,7 @@ public class GoalController {
             @RequestBody @Valid GoalDepositDTO data,
             @AuthenticationPrincipal User user) {
 
-        log.info("API: Depósito na Meta {}. Valor: {}. Conta Origem: {}", id, data.amount(), data.accountId());
+        log.info("API: Registrar aporte em meta.");
         service.addValue(id, data, user);
         return ResponseEntity.ok().build();
     }
@@ -61,7 +61,7 @@ public class GoalController {
             @RequestParam(required = false) UUID targetAccountId,
             @AuthenticationPrincipal User user) {
 
-        log.warn("API: Exclusão de META {}. Conta para Estorno/Devolução: {}", id, targetAccountId);
+        log.warn("API: Excluir meta.");
         service.delete(id, targetAccountId, user);
         return ResponseEntity.noContent().build();
     }
@@ -72,7 +72,7 @@ public class GoalController {
             @RequestParam(required = false) UUID targetAccountId,
             @AuthenticationPrincipal User user) {
 
-        log.warn("API: Exclusão de REGISTRO/APORTE {}. Conta para Estorno: {}", historyId, targetAccountId);
+        log.warn("API: Excluir aporte.");
         service.deleteHistory(historyId, targetAccountId, user);
         return ResponseEntity.noContent().build();
     }
@@ -82,7 +82,7 @@ public class GoalController {
             @PathVariable UUID id,
             @RequestBody @Valid CreateGoalItemDTO data,
             @AuthenticationPrincipal User user) {
-        log.warn("API: Criar Item na Meta {}. para usuário: {}", id, user);
+        log.warn("API: Criar item de meta.");
         return ResponseEntity.ok(service.addItem(id, data, user));
     }
 
@@ -91,7 +91,7 @@ public class GoalController {
             @PathVariable UUID itemId,
             @RequestBody @Valid PurchaseGoalItemDTO data,
             @AuthenticationPrincipal User user) {
-        log.warn("API: Atualizando Item Meta {}. valor pago: {}", itemId, data);
+        log.warn("API: Atualizar item de meta.");
         return ResponseEntity.ok(service.purchaseItem(itemId, data, user));
     }
 

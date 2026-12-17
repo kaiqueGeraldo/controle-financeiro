@@ -42,7 +42,7 @@ public class InvoiceCronService {
         for (Invoice invoice : openInvoices) {
             try {
                 if (invoice.getClosingDate() == null) {
-                    log.warn("CRON-INVOICE: Fatura legada {} sem data de fechamento comprovada; requer conciliação", invoice.getId());
+                    log.warn("CRON-INVOICE: Fatura legada sem data de fechamento comprovada. Conciliação necessária.");
                     continue;
                 }
                 if (!today.isBefore(invoice.getClosingDate())) {
@@ -53,7 +53,7 @@ public class InvoiceCronService {
                         cardRepository.findByIdForUpdate(invoice.getCard().getId()).orElseThrow();
                         Invoice current = invoiceRepository.findByIdForUpdate(invoice.getId()).orElseThrow();
                         if (current.getStatus() != InvoiceStatus.OPEN) return null;
-                        log.info("CRON-INVOICE: A fechar fatura do cartão {} (Mês {}/{})", current.getCard().getName(), current.getMonth(), current.getYear());
+                        log.info("CRON-INVOICE: Fechando fatura.");
                         current.setStatus(InvoiceStatus.CLOSED);
                         invoiceRepository.save(current);
 
@@ -71,7 +71,7 @@ public class InvoiceCronService {
                 }
             } catch (Exception e) {
                 // ISOLAMENTO DE FALHA: Se esta fatura lançar um erro, regista-o no log e passa para o próximo cliente sem interromper o sistema!
-                log.error("CRON-INVOICE: Erro ao tentar fechar a fatura ID {}", invoice.getId(), e);
+                log.error("CRON-INVOICE: Erro ao fechar fatura (tipo={}).", e.getClass().getSimpleName());
             }
         }
         log.info("CRON-INVOICE: Verificação concluída com sucesso.");

@@ -47,7 +47,7 @@ const DashboardContext = createContext<DashboardContextType | undefined>(
   undefined,
 );
 
-export function DashboardProvider({ children }: { children: ReactNode }) {
+export function DashboardProvider({ children, active = true }: { children: ReactNode; active?: boolean }) {
   const { user, isLoading: isLoadingUser } = useUserContext();
   const userId = user?.id;
   const requests = useRequestCoordinator(userId);
@@ -119,7 +119,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         }
         if (requireSuccess) throw error;
       } finally {
-        if (request.isCurrent() && !isBackground) setIsFlowLoading(false);
+        if (request.isCurrent()) setIsFlowLoading(false);
         request.finish();
       }
     },
@@ -210,7 +210,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         }
         if (requireSuccess) throw error;
       } finally {
-        if (request.isCurrent() && !isBackground) setIsRecentLoading(false);
+        if (request.isCurrent()) setIsRecentLoading(false);
         request.finish();
       }
     },
@@ -234,18 +234,21 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   ])), [fetchFlowData, fetchRecentTransactions, fetchChartData]);
 
   useEffect(() => {
-    const handleSilentRefresh = () => refreshDashboard(true, true);
+    if (!active) return;
+    const handleSilentRefresh = () => {
+      void refreshDashboard(true, true);
+      void fetchChartData(chartPeriod.current, true);
+    };
 
     window.addEventListener("refreshExtract", handleSilentRefresh);
-    window.addEventListener("refreshCards", handleSilentRefresh);
+    // Card operations already trigger the certified reconciliation above.
     window.addEventListener("refreshFinance", handleSilentRefresh);
 
     return () => {
       window.removeEventListener("refreshExtract", handleSilentRefresh);
-      window.removeEventListener("refreshCards", handleSilentRefresh);
       window.removeEventListener("refreshFinance", handleSilentRefresh);
     };
-  }, [refreshDashboard]);
+  }, [active, refreshDashboard, fetchChartData]);
 
   useEffect(() => {
     flowCache.current = {};
@@ -267,12 +270,18 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       setIsChartLoading(false);
       setIsRecentLoading(false);
     }
-  }, [userId, isLoadingUser]);
+  }, [userId, isLoadingUser, active]);
 
   useEffect(() => {
+    if (!active) return;
     fetchFlowData();
     fetchRecentTransactions();
-  }, [fetchFlowData, fetchRecentTransactions]);
+    return () => {
+      requests.invalidate("dashboard-flow");
+      requests.invalidate("dashboard-recent");
+      requests.invalidate("dashboard-chart");
+    };
+  }, [active, fetchFlowData, fetchRecentTransactions, requests]);
 
   const contextValue = useMemo(
     () => ({

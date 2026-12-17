@@ -18,7 +18,7 @@ class OnboardingV16MigrationTest extends OnboardingApplicationSupport {
             s.execute("insert into accounts(id,name,type,balance,user_id,is_archived,opening_origin,opening_balance,opening_date,opening_recorded_at) values('"+account+"','legacy cash','CASH',999999999999.99,'"+owner+"',false,'SYSTEM_INITIALIZED',0,'2026-10-09',now())");
             s.execute("insert into onboarding_sessions(id,user_id,version,status,payload,issues,updated_at) values('"+session+"','"+owner+"',3,'IN_PROGRESS','{\"legacy\":true}','[]',now())");
         }
-        var current=Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema).load();assertThat(current.migrate().migrationsExecuted).isEqualTo(1);current.validate();
+        var current=Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema).load();assertThat(current.migrate().migrationsExecuted).isEqualTo(2);current.validate();
         try(var connection=dataSource.getConnection();var s=connection.createStatement()) {
             connection.setSchema(schema);
             try(var rows=s.executeQuery("select balance::text,opening_origin from accounts")){assertThat(rows.next()).isTrue();assertThat(rows.getString(1)).isEqualTo("999999999999.99");assertThat(rows.getString(2)).isEqualTo("SYSTEM_INITIALIZED");}

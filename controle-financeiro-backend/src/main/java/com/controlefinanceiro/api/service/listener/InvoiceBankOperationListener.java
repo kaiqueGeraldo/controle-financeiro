@@ -29,7 +29,7 @@ public class InvoiceBankOperationListener {
 
     @EventListener
     public void onInvoicePaymentRequested(InvoicePaymentRequestedEvent event) {
-        log.info("LISTENER: Processando débito bancário para pagamento do cartão {}", event.card().getName());
+        log.info("Processando débito para pagamento da fatura.");
 
         Account account = accountRepository.findAllByIdForTransfer(List.of(event.accountId()), event.user().getId())
                 .stream().findFirst().orElseThrow(() -> new ResourceNotFoundException("Conta de origem não encontrada"));

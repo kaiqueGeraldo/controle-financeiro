@@ -95,6 +95,34 @@ describe("contrato do BFF [AC-UI-006/007]", () => {
     expect(headers.has("x-cf-bff-access")).toBe(false);
   });
 
+  test.each([
+    ["chave ausente", "https://api.example.test", undefined],
+    ["chave ausente e HTTP", "http://api.example.test", undefined],
+    ["chave vazia", "https://api.example.test", ""],
+    ["chave inválida", "https://api.example.test", "x".repeat(64)],
+    ["destino ausente", undefined, "c".repeat(64)],
+    ["destino com barra extra", "https:///api.example.test", "c".repeat(64)],
+    ["destino inválido", "https://", "c".repeat(64)],
+    ["destino com credenciais", "https://nome:teste@api.example.test", "c".repeat(64)],
+    ["destino com query", "https://api.example.test/?foo=1", "c".repeat(64)],
+    ["destino com fragmento", "https://api.example.test/#rota", "c".repeat(64)],
+  ])("produção recusa %s antes de ler cookies ou corpo", async (_, url, key) => {
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("BACKEND_API_URL", url);
+    vi.stubEnv("BFF_UPSTREAM_ACCESS_KEY", key);
+    vi.stubGlobal("fetch", vi.fn());
+    vi.mocked(cookies).mockClear();
+    const input = request("POST");
+
+    const response = await proxyRequest(input, context);
+
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(cookies).not.toHaveBeenCalled();
+    expect(input.arrayBuffer).not.toHaveBeenCalled();
+  });
+
   test("configuração inválida de acesso ao upstream falha antes de consultar a API", async () => {
     vi.stubEnv("VERCEL_ENV", "production");
     vi.stubEnv("BACKEND_API_URL", "http://api.example.test");
@@ -105,12 +133,58 @@ describe("contrato do BFF [AC-UI-006/007]", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  test.each([200, 401, 403, 404, 409, 503])(
+    "resposta %i mantém o corpo sem autorizar cache nem compartilhar cookies",
+    async (status) => {
+      const body = JSON.stringify({ status, message: "Resposta sintética" });
+      const upstream = vi.fn().mockResolvedValue(new Response(body, {
+        status,
+        headers: {
+          "content-type": "application/json",
+          "cache-control": "public, max-age=600",
+          "set-cookie": "upstream=valor-sintetico; Path=/",
+          "cdn-cache-control": "max-age=600",
+          "vercel-cdn-cache-control": "max-age=600",
+        },
+      }));
+      vi.stubGlobal("fetch", upstream);
+      const input = request();
+      input.headers.set("cookie", "preferencia=sintetica");
+      const response = await proxyRequest(input, context);
+      const options = upstream.mock.calls[0][1] as RequestInit;
+      const headers = new Headers(options.headers);
+      expect(headers.has("cookie")).toBe(false);
+      expect(headers.get("authorization")).toBe("Bearer token-sintetico");
+      expect(options.cache).toBe("no-store");
+      expect(response.status).toBe(status);
+      expect(response.headers.get("content-type")).toBe("application/json");
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      for (const name of ["set-cookie", "cdn-cache-control", "vercel-cdn-cache-control"]) {
+        expect(response.headers.has(name)).toBe(false);
+      }
+      expect(await response.text()).toBe(body);
+    },
+  );
+
+  test("falha inesperada não inclui detalhes da exceção na resposta ou no log", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const failure = new Error("mensagem-sintética");
+    failure.name = "nome-sintético";
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(failure));
+    const response = await proxyRequest(request(), context);
+    expect(response.status).toBe(500);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({ message: "Erro interno no proxy (BFF)." });
+    expect(log).toHaveBeenCalledExactlyOnceWith("Erro inesperado no BFF ao acessar a API.");
+  });
+
   test("204 permanece sem corpo e sem content-type inventado", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 204 })));
 
     const response = await proxyRequest(request("DELETE"), context);
 
     expect(response.status).toBe(204);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(await response.text()).toBe("");
     expect(response.headers.get("content-type")).toBeNull();
   });
@@ -131,6 +205,7 @@ describe("contrato do BFF [AC-UI-006/007]", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 204 })));
     const response = await proxyRequest(request("POST", client.signal), context);
     expect(response.status).toBe(499);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -153,6 +228,7 @@ describe("contrato do BFF [AC-UI-006/007]", () => {
     const response = await proxyRequest(request(), context);
 
     expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(response.headers.get("content-disposition")).toBe(
       "attachment; filename=extrato.xlsx",
     );
@@ -167,6 +243,7 @@ describe("contrato do BFF [AC-UI-006/007]", () => {
     const response = await proxyRequest(request(), context);
 
     expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     await expect(response.json()).resolves.toMatchObject({
       message: expect.stringContaining("manutenção"),
     });
@@ -211,6 +288,7 @@ describe("contrato do BFF [AC-UI-006/007]", () => {
     await vi.advanceTimersByTimeAsync(10_000);
     const timeoutResponse = await timeoutResponsePromise;
     expect(timeoutResponse.status).toBe(504);
+    expect(timeoutResponse.headers.get("cache-control")).toBe("no-store");
 
     const client = new AbortController();
     const cancelResponsePromise = proxyRequest(request("GET", client.signal), context);
@@ -218,5 +296,6 @@ describe("contrato do BFF [AC-UI-006/007]", () => {
     client.abort(new DOMException("navegação", "AbortError"));
     const cancelResponse = await cancelResponsePromise;
     expect(cancelResponse.status).toBe(499);
+    expect(cancelResponse.headers.get("cache-control")).toBe("no-store");
   });
 });

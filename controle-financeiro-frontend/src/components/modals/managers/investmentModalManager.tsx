@@ -3,10 +3,10 @@
 import { NewAssetModal } from "@/components/forms/newAssetModal";
 import { OperationModal } from "@/components/forms/operationModal";
 import { useInvestmentsContext } from "@/contexts/investmentsContext";
-import { useInvestmentModals } from "@/contexts/modals/investmentModalContext";
+import { useInvestmentModalState } from "@/contexts/modals/investmentModalContext";
 
 export function InvestmentModalManager() {
-  const modals = useInvestmentModals();
+  const modals = useInvestmentModalState();
   const { refreshInvestments } = useInvestmentsContext();
 
   return (

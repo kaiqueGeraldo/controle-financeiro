@@ -278,10 +278,20 @@ describe("defaults e payloads de data civil nos formulários", () => {
     const endpoint = { transaction: transactionService.create, card: cardService.createTransaction,
       payment: cardService.payInvoice, investment: investmentService.operation }[kind]!;
     vi.mocked(endpoint).mockReturnValue(pending);
+    if (kind === "card") {
+      vi.mocked(cardService.getAll).mockResolvedValue({ status: 200, data: [{
+        id: "card-synthetic", name: "Teste", last4Digits: "4242", limit: 1000,
+        closingDay: 10, dueDay: 20, color: "#333", brand: "VISA", currentInvoiceValue: 0,
+      }] });
+    }
     const rendered = kind === "transaction" ? render(<NewTransactionModal {...modalCallbacks} isOpen accounts={accounts} categories={categories} />)
       : kind === "card" ? render(<NewCardTransactionModal {...modalCallbacks} isOpen categories={categories} defaultCardId="card-synthetic" />)
       : kind === "payment" ? render(<PayInvoiceModal {...modalCallbacks} isOpen accounts={accounts} cardId="card-synthetic" cardName="Cartão" currentInvoiceValue={100} month={9} year={2026} />)
       : render(<OperationModal {...modalCallbacks} isOpen asset={asset} />);
+    if (kind === "card") {
+      await act(async () => { await Promise.resolve(); });
+      expect((rendered.getByLabelText("Cartão") as HTMLSelectElement).value).toBe("card-synthetic");
+    }
     if (kind === "transaction") {
       fireEvent.change(rendered.getByPlaceholderText("0,00"), {target: {value: "25"}});
       fireEvent.change(rendered.getByPlaceholderText("Ex: Mercado, Salário..."), {target: {value: "Double submit"}});

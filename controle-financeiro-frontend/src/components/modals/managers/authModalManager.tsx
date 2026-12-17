@@ -1,11 +1,11 @@
 "use client";
 
 import { ConfirmationModal } from "@/components/modals/confirmModal";
-import { useAuthModals } from "@/contexts/modals/authModalContext";
+import { useAuthModalState } from "@/contexts/modals/authModalContext";
 import { useAuth } from "@/hooks/useAuth";
 
 export function AuthModalManager() {
-  const { isLogoutOpen, isSessionExpired, closeLogout, closeSessionExpired } = useAuthModals();
+  const { isLogoutOpen, isSessionExpired, closeLogout, closeSessionExpired } = useAuthModalState();
   const { handleLogout } = useAuth();
 
   const handleCloseSession = () => {

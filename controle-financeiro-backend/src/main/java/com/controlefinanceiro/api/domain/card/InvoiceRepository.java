@@ -12,6 +12,15 @@ import java.util.UUID;
 
 public interface InvoiceRepository extends JpaRepository<Invoice, UUID> {
     Optional<Invoice> findByCardIdAndMonthAndYear(UUID cardId, Integer month, Integer year);
+    @Query("""
+            SELECT i FROM Invoice i WHERE i.card.id = :cardId
+            AND (i.year > :startYear OR (i.year = :startYear AND i.month >= :startMonth))
+            AND (i.year < :endYear OR (i.year = :endYear AND i.month <= :endMonth))
+            """)
+    List<Invoice> findForPurchase(@Param("cardId") UUID cardId,
+                                  @Param("startYear") int startYear, @Param("startMonth") int startMonth,
+                                  @Param("endYear") int endYear, @Param("endMonth") int endMonth);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT i FROM Invoice i WHERE i.id = :id")
     Optional<Invoice> findByIdForUpdate(@Param("id") UUID id);

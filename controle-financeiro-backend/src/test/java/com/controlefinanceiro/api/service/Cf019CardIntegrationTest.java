@@ -38,6 +38,24 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class Cf019CardIntegrationTest extends PostgresIntegrationTest {
+    @Test
+    void invoiceShowsPersistedPaymentsSeparatelyWithoutDuplicatingPurchasesOrLeakingOwnership() {
+        Fixture fixture = fixture(20, 28);
+        Account account = account(fixture.owner());
+        service.createTransaction(purchase(fixture, "100.00", LocalDate.of(2026, 9, 19), 1), fixture.owner());
+        service.payInvoice(fixture.card().getId(), payment(account, "30.00", true), fixture.owner());
+        service.payInvoice(fixture.card().getId(), payment(account, "70.00", false), fixture.owner());
+        var details = service.getInvoiceDetails(fixture.card().getId(), 9, 2026, fixture.owner());
+        assertThat(details.transactions()).hasSize(1);
+        assertThat(details.payments()).hasSize(2);
+        assertThat(details.payments().stream().map(p -> p.amount()).reduce(BigDecimal.ZERO, BigDecimal::add)).isEqualByComparingTo("100.00");
+        assertThat(details.payments()).allMatch(p -> p.accountId().equals(account.getId()));
+        assertThat(details.payments()).anyMatch(p -> p.prepayment());
+        assertThat(details.payableAmount()).isEqualByComparingTo("0.00");
+        assertThat(accounts.findById(account.getId()).orElseThrow().getBalance()).isEqualByComparingTo("900.00");
+        assertThatThrownBy(() -> service.getInvoiceDetails(fixture.card().getId(), 9, 2026, fixture(20, 28).owner())).hasMessageContaining("Cartão não encontrado");
+        assertThat(service.getInvoiceDetails(fixture.card().getId(), 10, 2026, fixture.owner()).payments()).isEmpty();
+    }
     @Autowired CreditCardService service;
     @Autowired UserRepository users;
     @Autowired CreditCardRepository cards;
@@ -49,6 +67,39 @@ class Cf019CardIntegrationTest extends PostgresIntegrationTest {
     @Autowired CardTransactionRepository cardTransactions;
     @Autowired TransactionTemplate transactionTemplate;
     @Autowired FinancialInventoryGuard inventoryGuard;
+
+    @Test
+    void excessiveInstallmentsAreRejectedWithoutWritingInvoices() {
+        Fixture fixture = fixture(20, 28);
+        assertThatThrownBy(() -> service.createTransaction(
+                purchase(fixture, "121.00", LocalDate.of(2026, 11, 10), 121), fixture.owner()))
+                .isInstanceOf(com.controlefinanceiro.api.service.exception.BusinessRuleException.class)
+                .hasMessageContaining("120 parcelas");
+        assertThat(installments(fixture.card().getId())).isEmpty();
+        assertThat(sql.queryForObject("select count(*) from invoices where card_id=?", Long.class,
+                fixture.card().getId())).isZero();
+    }
+
+    @Test
+    void installmentsReuseExistingInvoicesAcrossYearsWithOneRangeLookup() {
+        Fixture fixture = fixture(20, 28);
+        UUID cardId = fixture.card().getId();
+        LocalDate date = LocalDate.of(2026, 11, 10);
+        service.createTransaction(purchase(fixture, "12.00", date, 3), fixture.owner());
+        InvoiceRepository observed = mock(InvoiceRepository.class, delegatesTo(invoices));
+        ReflectionTestUtils.setField(service, "invoiceRepository", observed);
+        try {
+            service.createTransaction(purchase(fixture, "120.01", date, 12), fixture.owner());
+            verify(observed).findForPurchase(cardId, 2026, 11, 2027, 10);
+            verify(observed, never()).findByCardIdAndMonthAndYear(any(), any(), any());
+            verify(observed, times(9)).save(any(Invoice.class));
+        } finally {
+            ReflectionTestUtils.setField(service, "invoiceRepository", invoices);
+        }
+        assertThat(installments(cardId)).hasSize(15);
+        assertThat(installments(cardId).stream().map(Installment::amount).reduce(BigDecimal.ZERO, BigDecimal::add))
+                .isEqualByComparingTo("132.01");
+    }
 
     @Test
     void finalInstallmentGetsTheRemainderAndEachInstallmentHasOneSuccessiveCompetence() {
@@ -471,6 +522,45 @@ class Cf019CardIntegrationTest extends PostgresIntegrationTest {
     private PayInvoiceDTO payment(Account account, String amount, boolean prepayment) {
         return new PayInvoiceDTO(account.getId(), new BigDecimal(amount),
                 LocalDate.of(2026, 9, 28), "10:00", 9, 2026, "CF019", prepayment);
+    }
+
+    @Test
+    void invoiceEditKeepsCategoryIdentityAndRejectsIncomeOrForeignReplacement() {
+        Fixture fixture = fixture(20, 28);
+        var owner = fixture.owner();
+        var cardId = fixture.card().getId();
+        var purchaseId = service.createTransaction(
+                purchase(fixture, "15.25", LocalDate.of(2026, 9, 19), 1), owner);
+        var detail = service.getInvoiceDetails(cardId, 9, 2026, owner).transactions().getFirst();
+        assertThat(detail.categoryId()).isEqualTo(fixture.category().getId());
+        var edited = service.updateTransaction(purchaseId, new UpdateCardTransactionDTO("Assinatura", null), owner);
+        assertThat(edited.categoryId()).isEqualTo(detail.categoryId());
+
+        Category income = new Category();
+        income.setName("Salário");
+        income.setType(TransactionType.INCOME);
+        income.setUser(owner);
+        var incomeId = categories.save(income).getId();
+        var foreignId = fixture(20, 28).category().getId();
+        assertThatThrownBy(() -> service.updateTransaction(purchaseId,
+                new UpdateCardTransactionDTO("Inválido", incomeId), owner))
+                .isInstanceOf(com.controlefinanceiro.api.service.exception.BusinessRuleException.class);
+        assertThatThrownBy(() -> service.updateTransaction(purchaseId,
+                new UpdateCardTransactionDTO("Inválido", foreignId), owner))
+                .isInstanceOf(com.controlefinanceiro.api.service.exception.ResourceNotFoundException.class);
+        var unchanged = service.getInvoiceDetails(cardId, 9, 2026, owner).transactions().getFirst();
+        assertThat(unchanged.description()).isEqualTo("Assinatura");
+        assertThat(unchanged.categoryId()).isEqualTo(detail.categoryId());
+
+        Category replacement = new Category();
+        replacement.setName("Assinaturas");
+        replacement.setType(TransactionType.EXPENSE);
+        replacement.setUser(owner);
+        var replacementId = categories.save(replacement).getId();
+        service.updateTransaction(purchaseId, new UpdateCardTransactionDTO(null, replacementId), owner);
+        var saved = service.getInvoiceDetails(cardId, 9, 2026, owner).transactions().getFirst();
+        assertThat(saved.categoryId()).isEqualTo(replacementId);
+        assertThat(saved.categoryName()).isEqualTo("Assinaturas");
     }
 
     private List<Installment> installments(UUID cardId) {

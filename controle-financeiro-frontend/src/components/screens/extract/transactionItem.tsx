@@ -1,10 +1,11 @@
+import { memo } from "react";
 import { compactWallTime, informedTime } from "@/services/temporal";
 import { PrivacyBlur } from "@/components/ui/privacyBlur";
 import { useUser } from "@/hooks/useUser";
 import { Account, Transaction } from "@/types";
-import { formatCurrency } from "@/utils/format";
-import { motion } from "framer-motion";
+import { transactionPresentation } from "./transactionPresentation";
 import {
+  CircleMinus,
   ArrowDownCircle,
   ArrowUpCircle,
   Building2,
@@ -30,23 +31,22 @@ const getAccountIcon = (type: string) => {
 
 interface TransactionItemProps {
   item: Transaction;
-  accounts: Account[];
+  accountsById: ReadonlyMap<string, Account>;
   onClick: (id: string) => void;
   isLast: boolean;
-  layoutIdPrefix?: string;
 }
 
-export function TransactionItem({
+export const TransactionItem = memo(function TransactionItem({
   item,
-  accounts,
+  accountsById,
   onClick,
   isLast,
-  layoutIdPrefix = "extract",
 }: TransactionItemProps) {
   const { user } = useUser();
   
+  const account = item.accountId ? accountsById.get(item.accountId) : undefined;
   const contaNome =
-    accounts.find((a) => a.id === item.accountId)?.name ||
+    account?.name ||
     item.accountName ||
     item.account?.name ||
     "Conta";
@@ -57,17 +57,16 @@ export function TransactionItem({
     "Geral";
 
   const contaTipo =
-    accounts.find((a) => a.id === item.accountId)?.type ||
+    account?.type ||
     item.account?.type ||
     "CHECKING";
   const time = informedTime(item);
   const horario = time ? compactWallTime(time) : null;
-  const cashKnown = item.cashDelta !== null;
-  const displayed = item.cashDelta === undefined ? (item.type === "EXPENSE" ? -item.amount : item.amount) : item.cashDelta;
-  const forecast = item.status === "PENDING" || item.status === "PARTIALLY_SETTLED" || item.status === "FULFILLED" || item.status === "CANCELLED";
+  const { cash, label, amount, secondary } = transactionPresentation(item);
+  const incoming = cash !== null && cash > 0;
 
   return (
-    <motion.div
+    <div
       role={user?.privacyMode ? undefined : "button"}
       tabIndex={user?.privacyMode ? undefined : 0}
       aria-label={user?.privacyMode ? undefined : `Ver detalhes de ${item.description}`}
@@ -77,7 +76,6 @@ export function TransactionItem({
           onClick(item.id);
         }
       }}
-      layoutId={`${layoutIdPrefix}-card-container-${item.id}`}
       onClick={() => !user?.privacyMode && onClick(item.id)}
       className={`
         p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 transition-colors group relative
@@ -85,31 +83,29 @@ export function TransactionItem({
         ${user?.privacyMode ? "cursor-default" : "cursor-pointer hover:bg-bg-surface-hover/50"}
       `}
     >
-      <div className="flex items-center gap-4 min-w-0 sm:flex-1">
+      <div className="flex w-full min-w-0 items-center gap-4 sm:flex-1">
         {/* Ícone de Tipo */}
-        <motion.div
-          layoutId={`${layoutIdPrefix}-icon-${item.id}`}
+        <div
           className={`
             w-10 h-10 rounded-xl flex items-center justify-center shrink-0
-            ${item.type === "INCOME" ? "bg-emerald-500/10 text-emerald-500" : "bg-bg-surface-hover text-text-muted"}
+            ${incoming ? "bg-emerald-500/10 text-emerald-500" : "bg-bg-surface-hover text-text-muted"}
           `}
         >
-          {item.type === "INCOME" ? (
+          {!cash ? <CircleMinus size={20} /> : incoming ? (
             <ArrowUpCircle size={20} />
           ) : (
             <ArrowDownCircle size={20} />
           )}
-        </motion.div>
+        </div>
 
         {/* Detalhes */}
-        <div className="flex flex-col min-w-0">
+        <div className="flex min-w-0 flex-1 flex-col [overflow-wrap:anywhere]">
           <div className="flex justify-between items-center w-full">
-            <motion.span
-              layoutId={`${layoutIdPrefix}-title-${item.id}`}
-              className="font-semibold text-text-main break-words pr-2 text-sm md:text-base"
+            <span
+              className="min-w-0 font-semibold text-text-main pr-2 text-sm md:text-base"
             >
               {item.description}
-            </motion.span>
+            </span>
           </div>
 
           <div className="flex items-center flex-wrap gap-2 text-xs text-text-muted mt-0.5">
@@ -120,31 +116,28 @@ export function TransactionItem({
 
             {/* Categoria */}
             <span>{categoriaNome}</span>
-            {item.status&&<span>{({PENDING:"Previsto",PARTIALLY_SETTLED:"Baixa parcial",FULFILLED:"Previsão realizada",CANCELLED:"Previsão cancelada",SETTLED:"Realizado",REVERSED:"Estornado"})[item.status]}</span>}
+            {label && <span>{label}</span>}
 
-            <span className="w-0.5 h-0.5 bg-zinc-600 rounded-full shrink-0"></span>
-
-            {/* Badge da Conta */}
-            <div className="flex items-center gap-1 text-text-muted">
+            <div className="flex min-w-0 max-w-full items-center gap-1 text-text-muted [&>svg]:shrink-0">
+              <span aria-hidden="true" className="mr-1 h-0.5 w-0.5 shrink-0 rounded-full bg-zinc-600" />
               {getAccountIcon(contaTipo)}
-              <span className="truncate max-w-20">{contaNome}</span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">{contaNome}</span>
             </div>
           </div>
         </div>
       </div>
 
       {/* Valor */}
-      <div className="flex flex-col items-end self-end sm:self-auto shrink-0 pl-2 gap-1">
-        <motion.span
-          layoutId={`${layoutIdPrefix}-amount-${item.id}`}
-          className={`font-bold whitespace-nowrap text-sm md:text-base ${item.type === "INCOME" ? "text-emerald-500" : "text-text-main"}`}
+      <div className="flex min-w-0 flex-col items-end [overflow-wrap:anywhere] self-end sm:self-auto max-w-full pl-2 gap-1">
+        <span
+          className={`font-bold [overflow-wrap:anywhere] text-sm md:text-base ${incoming ? "text-emerald-500" : "text-text-main"}`}
         >
           <PrivacyBlur>
-            {forecast ? `Previsto: ${formatCurrency(item.amount)}` : !cashKnown || displayed === null ? "Caixa indisponível" : `${displayed < 0 ? "- " : displayed > 0 ? "+ " : ""}${formatCurrency(Math.abs(displayed))}`}
+            {amount}
           </PrivacyBlur>
-        </motion.span>
-        {!forecast && item.cashAmount !== undefined && item.cashAmount !== item.amount && <span className="text-xs text-text-muted">Bruto: <PrivacyBlur className="inline-flex">{formatCurrency(item.amount)}</PrivacyBlur></span>}
+        </span>
+        {secondary && <PrivacyBlur className="text-xs text-text-muted">{secondary}</PrivacyBlur>}
       </div>
-    </motion.div>
+    </div>
   );
-}
+});

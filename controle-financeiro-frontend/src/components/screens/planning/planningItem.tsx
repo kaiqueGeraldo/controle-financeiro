@@ -2,7 +2,6 @@ import { PrivacyBlur } from "@/components/ui/privacyBlur";
 import { useUser } from "@/hooks/useUser";
 import { PlanItem, PlanStatus } from "@/types";
 import { formatCurrency, formatDate } from "@/utils/format";
-import { motion } from "framer-motion";
 import {
   AlertCircle,
   Calendar,
@@ -19,10 +18,14 @@ interface PlanningItemProps {
 }
 
 const StatusBadge = ({
+  disabled,
   status,
+  description,
   onClick,
 }: {
+  disabled?: boolean;
   status: PlanStatus;
+  description: string;
   onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
 }) => {
   const styles = {
@@ -39,6 +42,9 @@ const StatusBadge = ({
 
   return (
     <button
+      type="button"
+      aria-label={`${labels[status]} — situação de ${description}`}
+      disabled={disabled}
       onClick={(e) => {
         e.stopPropagation();
         onClick(e);
@@ -67,9 +73,7 @@ export function PlanningItem({
   const isPaid = item.status === "PAID";
 
   return (
-    <motion.div
-      layoutId={`plan-card-${item.id}`}
-      onClick={() => !user?.privacyMode && onClick(item)}
+    <div
       className={`
         group relative flex items-center justify-between p-4 rounded-2xl border transition-all
         ${isPaid ? "bg-bg-surface/30 border-border-divider/50" : "bg-bg-surface border-border-divider"}
@@ -86,14 +90,13 @@ export function PlanningItem({
         {!user?.privacyMode && (
           <div
             onClick={(e) => e.stopPropagation()}
-            className="text-zinc-700 hover:text-text-muted cursor-grab active:cursor-grabbing transition-colors hidden sm:block p-1 -ml-1"
+            className="relative z-10 text-zinc-700 hover:text-text-muted cursor-grab active:cursor-grabbing transition-colors hidden sm:block p-1 -ml-1"
           >
             <GripVertical size={20} />
           </div>
         )}
 
-        <motion.div
-          layoutId={`plan-icon-${item.id}`}
+        <div
           className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 transition-colors ${isPaid ? "bg-bg-surface-hover text-text-muted" : "bg-bg-surface-hover text-text-muted group-hover:bg-bg-button-hover group-hover:text-text-main"}`}
         >
           {item.category?.icon ? (
@@ -101,15 +104,23 @@ export function PlanningItem({
           ) : (
             <Calendar size={20} />
           )}
-        </motion.div>
+        </div>
 
         <div>
-          <motion.h3
-            layoutId={`plan-title-${item.id}`}
+          <h3
             className={`font-bold text-sm md:text-base ${isPaid ? "text-text-muted line-through" : "text-text-main"}`}
           >
-            {item.description}
-          </motion.h3>
+            <button
+              type="button"
+              aria-label={`Ver detalhes de ${item.description}`}
+              aria-haspopup="dialog"
+              disabled={user?.privacyMode}
+              onClick={() => onClick(item)}
+              className="text-left after:absolute after:z-[1] after:inset-0 after:rounded-2xl focus-visible:after:ring-2 focus-visible:after:ring-emerald-500"
+            >
+              {item.description}
+            </button>
+          </h3>
 
           <div className="flex items-center gap-2 mt-1">
             <span
@@ -130,16 +141,17 @@ export function PlanningItem({
       </div>
 
       <div className={`flex flex-col md:flex-row items-end md:items-center gap-2 md:gap-6 ${user?.privacyMode ? 'pointer-events-none opacity-50' : ''}`}>
-        <motion.span
-          layoutId={`plan-amount-${item.id}`}
+        <span
           className={`font-bold text-base md:text-lg ${isPaid ? "text-text-muted" : "text-text-main"}`}
         >
           <PrivacyBlur>{formatCurrency(item.amount)}</PrivacyBlur>
-        </motion.span>
+        </span>
 
-        <div className="flex items-center gap-3">
+        <div className="relative z-10 flex items-center gap-3">
           <StatusBadge
+            disabled={user?.privacyMode}
             status={item.status}
+            description={item.description}
             onClick={() => onStatusChange(item)}
           />
 
@@ -147,11 +159,14 @@ export function PlanningItem({
             <div className="w-8 h-8 shrink-0" />
           ) : (
             <button
+              disabled={user?.privacyMode}
               onClick={(e) => {
                 e.stopPropagation();
                 onDelete(item.id);
               }}
-              className="opacity-100 md:opacity-0 group-hover:opacity-100 p-2 text-text-muted hover:text-rose-500 hover:bg-rose-500/10 rounded-lg transition shrink-0 cursor-pointer"
+              type="button"
+              aria-label={`Excluir item ${item.description}`}
+              className="p-2 text-text-muted hover:text-rose-500 hover:bg-rose-500/10 rounded-lg transition shrink-0 cursor-pointer"
               title="Excluir item"
             >
               <Trash2 className="w-4 h-4" />
@@ -159,6 +174,6 @@ export function PlanningItem({
           )}
         </div>
       </div>
-    </motion.div>
+    </div>
   );
 }

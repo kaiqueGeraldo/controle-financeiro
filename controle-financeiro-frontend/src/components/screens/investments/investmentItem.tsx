@@ -1,9 +1,9 @@
+import { investmentPosition } from "@/utils/investmentPosition";
 import { PrivacyBlur } from "@/components/ui/privacyBlur";
 import { useUser } from "@/hooks/useUser";
 import { Investment, InvestType } from "@/types";
 import { formatCurrency } from "@/utils/format";
 import { investmentLabel } from "@/utils/investmentLabel";
-import { motion } from "framer-motion";
 import { ArrowDownRight, ArrowUpRight, Bitcoin, Building2, Landmark, Wallet } from "lucide-react";
 import React from "react";
 
@@ -51,17 +51,13 @@ interface InvestmentItemProps {
 export function InvestmentItem({ asset, totalPortfolioValue, onClick }: InvestmentItemProps) {
   const label = investmentLabel(asset);
   const { user } = useUser();
-  const saldoAtual = asset.valuationAmount ?? null;
-  const custoTotal = asset.totalCost ?? null;
-  const variacao = custoTotal !== null && saldoAtual !== null ? saldoAtual - custoTotal : null;
-  const variacaoPerc = custoTotal !== null && custoTotal > 0 && variacao !== null ? (variacao / custoTotal) * 100 : null;
+  const { value: saldoAtual, change: variacao, percentage: variacaoPerc } = investmentPosition(asset);
   const isPositivo = variacao !== null && variacao >= 0;
   const alocacao = saldoAtual !== null && totalPortfolioValue !== null && totalPortfolioValue > 0 ? (saldoAtual / totalPortfolioValue) * 100 : null;
 
   return (
     <div className="relative group perspective-1000 h-full">
-      <motion.div 
-        layoutId={`card-ativo-${asset.id}`}
+      <div
         onClick={() => !user?.privacyMode && onClick(asset.id)}
         role="button"
         tabIndex={user?.privacyMode ? -1 : 0}
@@ -78,16 +74,15 @@ export function InvestmentItem({ asset, totalPortfolioValue, onClick }: Investme
         {/* Topo */}
         <div className="flex justify-between items-start mb-4">
           <div className="flex gap-3 items-center min-w-0">
-            <motion.div 
-                layoutId={`icon-${asset.id}`} 
+            <div
                 className={`w-10 h-10 shrink-0 rounded-xl flex items-center justify-center border ${getAssetColor(asset.type)}`}
             >
               {React.cloneElement(getAssetIcon(asset.type) as React.ReactElement<{size?: number}>, { size: 20 })}
-            </motion.div>
+            </div>
             <div className="min-w-0">
-              <motion.h3 layoutId={`ticker-${asset.id}`} title={label} className="font-bold text-base text-text-main group-hover:text-emerald-400 transition-colors [overflow-wrap:anywhere]">
+              <h3 title={label} className="font-bold text-base text-text-main group-hover:text-emerald-400 transition-colors [overflow-wrap:anywhere]">
                 {label}
-              </motion.h3>
+              </h3>
               <BadgeTipo tipo={asset.type} />
             </div>
           </div>
@@ -97,7 +92,7 @@ export function InvestmentItem({ asset, totalPortfolioValue, onClick }: Investme
         <div className="mb-4">
            <PrivacyBlur className="text-xl font-bold text-text-main mb-1 tracking-tight break-words">{saldoAtual === null ? "Avaliação indisponível" : formatCurrency(saldoAtual)}</PrivacyBlur>
            
-           {variacao !== null && variacaoPerc !== null && asset.type !== 'FIXED_INCOME' && (
+           {variacao !== null && variacaoPerc !== null && (
                <div className={`flex items-center gap-1 text-xs font-medium ${isPositivo ? 'text-emerald-500' : 'text-rose-500'}`}>
                 <PrivacyBlur>
                   {isPositivo ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}
@@ -106,15 +101,7 @@ export function InvestmentItem({ asset, totalPortfolioValue, onClick }: Investme
                 </PrivacyBlur>
                </div>
            )}
-           {variacao !== null && variacaoPerc !== null && asset.type === 'FIXED_INCOME' && (
-                <div className="flex items-center gap-1 text-xs font-medium text-emerald-500">
-                  <PrivacyBlur>
-                    {isPositivo ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}
-                    {Math.abs(variacaoPerc).toFixed(2)}%
-                    <span className="opacity-60 ml-1">({isPositivo ? '+' : ''}{formatCurrency(variacao)})</span>
-                  </PrivacyBlur>
-                </div>
-           )}
+
         </div>
 
         {/* Rodapé Alocação */}
@@ -122,12 +109,12 @@ export function InvestmentItem({ asset, totalPortfolioValue, onClick }: Investme
            <span className="text-[10px] text-text-muted font-bold uppercase">Alocação</span>
            <div className="flex items-center gap-2">
               <div className="w-12 h-1 bg-bg-surface-hover rounded-full overflow-hidden">
-                <div className="h-full bg-zinc-500 rounded-full" style={{ width: `${alocacao ?? 0}%` }}></div>
+                <div className="h-full bg-zinc-500 rounded-full" hidden={user?.privacyMode || alocacao === null} style={{ width: `${user?.privacyMode ? 0 : alocacao ?? 0}%` }}></div>
               </div>
               <PrivacyBlur className="text-[10px] font-bold text-text-muted">{alocacao === null ? "Indisponível" : `${alocacao.toFixed(0)}%`}</PrivacyBlur>
            </div>
         </div>
-      </motion.div>
+      </div>
     </div>
   );
 }

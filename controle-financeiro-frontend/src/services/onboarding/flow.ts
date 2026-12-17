@@ -71,7 +71,7 @@ export function createOnboardingFlow(client: OnboardingClient = onboardingClient
     save: (action: DraftAction = "SAVE", next?: Step) => run(async (signal, current) => {
       if (!state.draft || locked()) return;
       await saveInside(action, { ...state.draft, currentStep: next ?? state.draft.currentStep }, signal, current);
-      if (current()) update({ message: action === "DISCARD" ? "Respostas descartadas no servidor. Nenhum saldo foi alterado." : "Rascunho salvo. O diagnóstico corresponde a este salvamento, sem revalidar a situação financeira atual." });
+      if (current()) update({ message: action === "DISCARD" ? "Respostas descartadas no servidor. Nenhum saldo foi alterado." : "" });
     }),
     prepare: () => run(async (signal, current) => {
       if (!state.draft || locked() || !state.session || state.session.status === "SKIPPED") return;

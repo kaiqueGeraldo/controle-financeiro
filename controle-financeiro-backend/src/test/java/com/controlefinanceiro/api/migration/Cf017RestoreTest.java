@@ -48,7 +48,7 @@ class Cf017RestoreTest {
                 .baselineOnMigrate(false).cleanDisabled(true).load();
         flyway.validate();
         assertThat(flyway.migrate().migrationsExecuted).isZero();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("16");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("17");
     }
 
     @ParameterizedTest(name="{0}") @MethodSource("mutations")

@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface CardPaymentRepository extends JpaRepository<CardPayment, UUID> {
+    java.util.List<CardPayment> findByInvoiceIdOrderByPaymentDateDescCreatedAtDescIdAsc(UUID invoiceId);
     boolean existsByOperationId(UUID operationId);
     Optional<CardPayment> findByOperationId(UUID operationId);
     Optional<CardPayment> findByOperationIdAndInvoiceCardIdAndInvoiceCardUserId(UUID operationId,UUID cardId,UUID userId);

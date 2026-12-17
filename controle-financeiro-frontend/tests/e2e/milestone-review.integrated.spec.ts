@@ -72,9 +72,15 @@ test("UI01 abertura real, lançamento, lacunas de previsão/transferência e arq
   await capture(page,"ui01-extract");
   // Archived position: request is an API-layer subprobe, then real screen reload.
   expect((await page.request.delete(`/api/accounts/${a.id}`)).status()).toBe(204);
-  await page.goto("/");await expect(page.getByText("Subtotal de ativos conhecidos",{exact:true})).toBeVisible();
+  const position=await json(page,"/accounts/position");
+  expect(position.archivedBalance).toBe("880.00");
+  expect(position.accounts).toContainEqual(expect.objectContaining({id:a.id,isArchived:true,balance:880}));
+  await page.goto("/");
+  const activeTotal=page.getByText("Total em ativos",{exact:true});
+  await expect(activeTotal).toBeVisible();
+  await expect(activeTotal.locator("xpath=following-sibling::span[1]")).toHaveText("R$ 0,00");
   await capture(page,"ui01-archived-dashboard");
-  expect.soft(await page.getByText("Subtotal de ativos conhecidos",{exact:true}).locator("..").innerText()).toContain("880,00");
+  await expect(page.getByText(/^Contas ativas:/)).toHaveText("Contas ativas: R$ 0,00");
 });
 
 test("UI02 parcela, dois pagamentos legítimos iguais, saldo pagável e conflito",async({page})=>{
@@ -173,7 +179,7 @@ test("UI04 visual dirigido 360 768 1440, vazio, indisponível, loading e erro",a
     await page.setViewportSize({width,height:width===360?800:width===768?1024:900});
     for(const [route,label] of [["/","dashboard"],["/contas","accounts"],["/extrato","extract"],["/investimentos","investments"],["/resumo-anual","annual"]]){
       await page.goto(route);await expect(page.locator("h1").first()).toBeVisible();
-      const readyText:Record<string,string>={dashboard:"Resultado gerencial do mês",accounts:"Carteira Física",extract:"Nenhuma movimentação encontrada.",investments:"RVVIS",annual:"Custo investido"};
+      const readyText:Record<string,string|RegExp>={dashboard:/^Resultado registrado no mês\s*Parcial$/,accounts:"Carteira Física",extract:"Nenhuma movimentação encontrada.",investments:"RVVIS",annual:"Custo investido"};
       await expect(page.getByText(readyText[label],{exact:true}).first()).toBeVisible();
       await page.getByText(readyText[label],{exact:true}).first().scrollIntoViewIfNeeded();
       // Playwright visibility allows opacity 0; wait for Framer's ancestor fade.

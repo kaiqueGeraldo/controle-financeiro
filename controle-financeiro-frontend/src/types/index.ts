@@ -156,6 +156,7 @@ export interface Goal {
   deadline: string;
   history?: GoalHistory[];
   items?: GoalItem[];
+  allocationReconciled?: boolean | null;
   useChecklist?: boolean;
 }
 

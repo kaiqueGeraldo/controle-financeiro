@@ -44,12 +44,11 @@ public class SecurityFilter extends OncePerRequestFilter {
                 if (user != null) {
                     var authentication = new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
                     SecurityContextHolder.getContext().setAuthentication(authentication);
-                    // log.debug("Usuário autenticado no contexto: {}", login);
                 } else {
                     log.warn("Identidade do token não corresponde a um usuário ativo.");
                 }
             } else {
-                log.warn("Token inválido ou expirado recebido na requisição: {}", request.getRequestURI());
+                log.warn("Token inválido ou expirado.");
             }
         }
         filterChain.doFilter(request, response);

@@ -2,6 +2,7 @@ package com.controlefinanceiro.api.infra.exception;
 
 import com.controlefinanceiro.api.service.exception.BusinessRuleException;
 import com.controlefinanceiro.api.service.exception.ResourceNotFoundException;
+import com.controlefinanceiro.api.service.exception.TransactionCreateReferenceNotFoundException;
 import com.controlefinanceiro.api.service.exception.InvalidFieldException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
@@ -41,10 +42,18 @@ public class ResourceExceptionHandler {
         return badRequest(e.getMessage(), request, Map.of(e.getField(), List.of(e.getMessage())));
     }
 
+    @ExceptionHandler(TransactionCreateReferenceNotFoundException.class)
+    public ResponseEntity<StandardError> missingCreateReference(
+            TransactionCreateReferenceNotFoundException e, HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new StandardError(
+                Instant.now(), 404, "Recurso não encontrado", e.getMessage(), request.getRequestURI(),
+                Map.of(), "TRANSACTION_CREATE_REFERENCE_NOT_FOUND"));
+    }
+
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<StandardError> entityNotFound(ResourceNotFoundException e, HttpServletRequest request) {
         HttpStatus status = HttpStatus.NOT_FOUND;
-        log.warn("API ERROR 404: {} [URI: {}]", e.getMessage(), request.getRequestURI());
+        log.warn("API ERROR 404: Recurso não encontrado.");
 
         StandardError err = new StandardError(Instant.now(), status.value(), "Recurso não encontrado", e.getMessage(), request.getRequestURI());
         return ResponseEntity.status(status).body(err);
@@ -53,7 +62,7 @@ public class ResourceExceptionHandler {
     @ExceptionHandler(BusinessRuleException.class)
     public ResponseEntity<StandardError> businessRule(BusinessRuleException e, HttpServletRequest request) {
         HttpStatus status = HttpStatus.BAD_REQUEST;
-        log.warn("API ERROR 400: Regra de Negócio - {} [URI: {}]", e.getMessage(), request.getRequestURI());
+        log.warn("API ERROR 400: Regra de negócio.");
 
         StandardError err = new StandardError(Instant.now(), status.value(), "Regra de Negócio", e.getMessage(), request.getRequestURI());
         return ResponseEntity.status(status).body(err);
@@ -169,7 +178,7 @@ public class ResourceExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ResponseEntity<StandardError> globalException(Exception e, HttpServletRequest request) {
         HttpStatus status = HttpStatus.INTERNAL_SERVER_ERROR;
-        log.error("API CRITICAL 500: Erro inesperado em {} ", request.getRequestURI(), e);
+        log.error("API CRITICAL 500: Erro inesperado (tipo={}).", e.getClass().getSimpleName());
 
         StandardError err = new StandardError(Instant.now(), status.value(), "Erro Interno", "Ocorreu um erro inesperado no sistema. Contate o suporte.", request.getRequestURI());
         return ResponseEntity.status(status).body(err);
@@ -180,7 +189,7 @@ public class ResourceExceptionHandler {
             jakarta.persistence.LockTimeoutException.class, jakarta.persistence.PessimisticLockException.class})
     public ResponseEntity<StandardError> concurrencyFailure(Exception e, HttpServletRequest request) {
         HttpStatus status = HttpStatus.CONFLICT; // 409
-        log.warn("API ERROR 409: Conflito de concorrência [URI: {}]", request.getRequestURI());
+        log.warn("API ERROR 409: Conflito de concorrência.");
 
         StandardError err = new StandardError(
                 Instant.now(),
@@ -197,8 +206,7 @@ public class ResourceExceptionHandler {
             HttpServletRequest request,
             Map<String, List<String>> fields) {
         HttpStatus status = HttpStatus.BAD_REQUEST;
-        log.warn("API ERROR 400: Requisição inválida [URI: {}; campos: {}]",
-                request.getRequestURI(), fields.keySet());
+        log.warn("API ERROR 400: Requisição inválida.");
         StandardError error = new StandardError(
                 Instant.now(),
                 status.value(),

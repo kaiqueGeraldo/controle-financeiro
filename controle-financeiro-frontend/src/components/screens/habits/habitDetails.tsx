@@ -3,6 +3,7 @@
 import { CreateHabitDTO, Habit } from "@/types";
 import { useProductToday } from "@/contexts/browserTodayContext";
 import { addCalendarDays, formatCalendarDate } from "@/utils/date";
+import { DialogLayer, dialogPanel } from "@/components/ui/dialogMotion";
 import { AnimatePresence, motion } from "framer-motion";
 import { Check, Flame, Loader2, Minus, Save, Trash2, X } from "lucide-react";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -72,7 +73,7 @@ export function HabitDetails({
     }
   };
 
-  if (!habit) return null;
+  if (!habit) return <AnimatePresence />;
 
   const colorClass = getGoalColorClass(habit.color);
   const [textColor, bgColor] = colorClass.split(" ");
@@ -88,22 +89,19 @@ export function HabitDetails({
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+        <DialogLayer className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
             onClick={handleClose}
-            className="absolute inset-0 bg-bg-base/80 backdrop-blur-sm cursor-pointer"
+            className="absolute inset-0 bg-bg-base/80 cursor-pointer"
           />
 
           <motion.form
+            variants={dialogPanel}
             ref={dialogRef}
             role="dialog"
             aria-modal="true"
             aria-label={`Detalhes do hábito ${habit.name}`}
             tabIndex={-1}
-            layoutId={`habits-habit-card-${habit.id}`}
             onSubmit={handleSave}
             className="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-bg-surface border border-border-divider rounded-3xl shadow-2xl relative z-10 flex flex-col"
           >
@@ -120,15 +118,14 @@ export function HabitDetails({
             {/* HEADER */}
             <div className="p-6 border-b border-border-divider bg-bg-surface relative">
               <div className="flex gap-4 items-start">
-                <motion.div
-                  layoutId={`habits-icon-${habit.id}`}
+                <div
                   className={`w-16 h-16 rounded-2xl flex items-center justify-center shrink-0 ${textColor} ${bgColor}`}
                 >
                   {React.cloneElement(
                     getGoalIcon(habit.icon),
                     { size: 32 },
                   )}
-                </motion.div>
+                </div>
 
                 <div className="flex-1 pt-1 pr-6">
                   {isEditing ? (
@@ -156,12 +153,11 @@ export function HabitDetails({
                     </div>
                   ) : (
                     <>
-                      <motion.h3
-                        layoutId={`habits-title-${habit.id}`}
+                      <h3
                         className="text-2xl font-bold text-text-main leading-tight"
                       >
                         {habit.name}
-                      </motion.h3>
+                      </h3>
                       {habit.description && (
                         <p className="text-sm text-text-muted mt-1">
                           {habit.description}
@@ -283,7 +279,7 @@ export function HabitDetails({
               )}
             </div>
           </motion.form>
-        </div>
+        </DialogLayer>
       )}
     </AnimatePresence>
   );

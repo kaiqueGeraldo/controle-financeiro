@@ -1,10 +1,10 @@
+import { formatGoalPercent, goalProgress, reserveLabel } from "@/utils/goalProgress";
 import { PrivacyBlur } from "@/components/ui/privacyBlur";
 import { useBrowserToday } from "@/contexts/browserTodayContext";
 import { useUser } from "@/hooks/useUser";
 import { Goal, GoalType } from "@/types";
 import { formatCurrency } from "@/utils/format";
 import { formatCalendarDate, isCalendarDatePast } from "@/utils/date";
-import { motion } from "framer-motion";
 import type { ReactElement } from "react";
 import type { LucideProps } from "lucide-react";
 import {
@@ -79,12 +79,10 @@ export const ProgressBar = ({
   atual,
   total,
   gradiente,
-  layoutId,
 }: {
   atual: number;
   total: number;
   gradiente: string;
-  layoutId?: string;
 }) => {
   const percentual = total > 0 ? Math.min((atual / total) * 100, 100) : 0;
   const bgClasses = gradiente.includes("from-")
@@ -101,11 +99,8 @@ export const ProgressBar = ({
 
   return (
     <div className="h-3 w-full bg-bg-surface-hover rounded-full overflow-hidden">
-      <motion.div
-        layoutId={layoutId}
-        initial={{ width: 0 }}
-        animate={{ width: `${percentual}%` }}
-        transition={{ duration: 1, ease: "easeOut" }}
+      <div
+        style={{ width: `${percentual}%` }}
         className={`h-full bg-linear-to-r ${bgClasses} shadow-[0_0_10px_rgba(0,0,0,0.3)]`}
       />
     </div>
@@ -114,7 +109,8 @@ export const ProgressBar = ({
 
 export const StatusBadge = ({ goal }: { goal: Goal }) => {
   const today = useBrowserToday();
-  const percent = goal.targetValue > 0 ? goal.currentValue / goal.targetValue : 0;
+  const { ratio: percent, known } = goalProgress(goal);
+  if (!known) return null;
   const isComplete = percent >= 1;
   const isLate = today !== null && isCalendarDatePast(goal.deadline, today) && !isComplete;
 
@@ -153,20 +149,19 @@ export const StatusBadge = ({ goal }: { goal: Goal }) => {
 interface GoalItemProps {
   goal: Goal;
   onClick: (id: string) => void;
-  layoutIdPrefix?: string;
 }
 
-export function GoalItem({ goal, onClick, layoutIdPrefix = "goals" }: GoalItemProps) {
+export function GoalItem({ goal, onClick }: GoalItemProps) {
   const { user } = useUser();
-  const percentual = goal.targetValue > 0 ? (goal.currentValue / goal.targetValue) * 100 : 0;
-  const isConcluido = percentual >= 100;
+  const progress = goalProgress(goal);
+  const percentual = progress.ratio * 100;
+  const isConcluido = !user?.privacyMode && percentual >= 100;
   const colorClass = getGoalColorClass(goal.color);
   const [textColor, bgColor] = colorClass.split(" ");
 
   return (
     <div className="relative">
-      <motion.div 
-        layoutId={`${layoutIdPrefix}-card-container-${goal.id}`}
+      <div
         onClick={() => !user?.privacyMode && onClick(goal.id)}
         role="button"
         tabIndex={user?.privacyMode ? -1 : 0}
@@ -186,22 +181,20 @@ export function GoalItem({ goal, onClick, layoutIdPrefix = "goals" }: GoalItemPr
         `}
       >
         <div className="flex justify-between items-start mb-4">
-          <div className="flex gap-4">
-            <motion.div
-              layoutId={`${layoutIdPrefix}-icon-${goal.id}`}
-              className={`w-10 h-10 rounded-xl flex items-center justify-center ${textColor} ${bgColor}`}
+          <div className="flex min-w-0 gap-4">
+            <div
+              className={`w-10 h-10 shrink-0 rounded-xl flex items-center justify-center ${textColor} ${bgColor}`}
             >
               {getGoalIcon(goal.icon)}
-            </motion.div>
-            <div>
-              <motion.h3
-                layoutId={`${layoutIdPrefix}-title-${goal.id}`}
+            </div>
+            <div className="min-w-0 [overflow-wrap:anywhere]">
+              <h3
                 className="font-bold text-lg text-text-main group-hover:text-emerald-400 transition-colors"
               >
                 {goal.title}
-              </motion.h3>
-              <div className="flex items-center gap-2 mt-1">
-                <StatusBadge goal={goal} />
+              </h3>
+              <div className="flex flex-wrap items-center gap-2 mt-1">
+                {!user?.privacyMode && <StatusBadge goal={goal} />}
                 <span className="text-xs text-text-muted flex items-center gap-1">
                   <Calendar size={12} />{" "}
                   {formatCalendarDate(goal.deadline)}
@@ -213,22 +206,26 @@ export function GoalItem({ goal, onClick, layoutIdPrefix = "goals" }: GoalItemPr
 
         <div>
             <div className="flex justify-between items-end mb-2">
-              <PrivacyBlur className="text-2xl font-bold text-text-main">
-                {formatarValorMeta(goal.currentValue, goal.type, goal.unit)}
+              <PrivacyBlur className={goal.useChecklist ? "text-sm font-bold text-text-main" : "text-2xl font-bold text-text-main"}>
+                {progress.label ?? formatarValorMeta(goal.currentValue, goal.type, goal.unit)}
               </PrivacyBlur>
               <PrivacyBlur className="text-xs text-text-muted mb-1">
-                {percentual.toFixed(0)}%
+                {progress.known ? formatGoalPercent(percentual) : "—"}
               </PrivacyBlur>
             </div>
                   
-            <ProgressBar
-              atual={goal.currentValue}
-              total={goal.targetValue}
+            {goal.useChecklist && (
+              <PrivacyBlur className="mb-2 text-xs text-text-muted">
+                {reserveLabel(goal)}
+              </PrivacyBlur>
+            )}
+            {progress.known && !user?.privacyMode && <ProgressBar
+              atual={progress.current}
+              total={progress.total}
               gradiente={colorClass}
-              layoutId={`${layoutIdPrefix}-progress-${goal.id}`}
-            />
+            />}
         </div>
-      </motion.div>
+      </div>
     </div>
   );
 }

@@ -20,9 +20,17 @@ describe("CF-021: apresentação de posições", () => {
     render(<ExtractSummary entries={null} exits={null} balance={null}
       coverage={{state:"UNAVAILABLE",requestedFrom:"2026-07-01",requestedThrough:"2026-07-31",knownFrom:"2026-08-01",knownThrough:"2026-09-30",unknownSources:0,reason:"Período fora da cobertura conhecida."}}
       observed={{entries:"0.00",exits:"0.00",balance:"0.00"}}/>);
-    expect(screen.getAllByText("Indisponível")).toHaveLength(3);
-    expect(screen.getByText(/não representam o total completo/)).toBeDefined();
-    expect(screen.getByText("Total do período indisponível")).toBeDefined();
+    expect(screen.getAllByText("R$ 0,00")).toHaveLength(3);
+    expect(screen.getByText("Entradas registradas")).toBeDefined();
+    expect(screen.getByText("Saídas registradas")).toBeDefined();
+    expect(screen.getByText("Fluxo líquido registrado")).toBeDefined();
+    expect(screen.queryByText(/total do período/i)).toBeNull();
+  });
+  test("ausência de subtotal no extrato não inventa zero", () => {
+    render(<ExtractSummary entries={null} exits={null} balance={null}
+      coverage={{state:"UNAVAILABLE",requestedFrom:"2026-07-01",requestedThrough:"2026-07-31",knownFrom:"2026-08-01",knownThrough:"2026-09-30",unknownSources:0,reason:"Sem dados"}}/>);
+    expect(screen.getAllByText("—")).toHaveLength(3);
+    expect(screen.queryByText("R$ 0,00")).toBeNull();
   });
   test("período vazio coberto apresenta zero conhecido", () => {
     render(<ExtractSummary entries={0} exits={0} balance={0}
@@ -68,12 +76,12 @@ describe("CF-021: apresentação de posições", () => {
     expect(screen.queryByText("R$ 0,00")).toBeNull();
   });
 
-  test("subtotal do dashboard informa dívida excluída e avaliação incompleta", () => {
+  test("dashboard distingue ativos avaliados de um total ou patrimônio líquido", () => {
     render(<BalanceCard saldoTotal={1000} saldoContas={1000} saldoInvestimentos={0}
       valuationComplete={false} />);
 
-    expect(screen.getByText("Subtotal de ativos conhecidos")).toBeDefined();
-    expect(screen.getByText(/total completo indisponível/)).toBeDefined();
-    expect(screen.getByText(/Dívida e crédito de cartões não incluídos/)).toBeDefined();
+    expect(screen.getByText("Ativos avaliados")).toBeDefined();
+    expect(screen.getAllByText("R$ 1.000,00")).toHaveLength(2);
+    expect(screen.queryByText(/total em ativos|patrimônio líquido/i)).toBeNull();
   });
 });

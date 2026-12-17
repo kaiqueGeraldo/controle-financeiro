@@ -27,7 +27,7 @@ export function BalanceCard({ saldoTotal, saldoContas, saldoInvestimentos, valua
       
       <div className="relative z-10">
         <span className="text-text-muted text-xs font-bold uppercase tracking-wider">
-          Subtotal de ativos conhecidos
+          {valuationComplete ? "Total em ativos" : "Ativos avaliados"}
         </span>
         <PrivacyBlur className="text-3xl font-bold mt-1 text-text-main tracking-tight [overflow-wrap:anywhere]">
             {saldoTotal===null?"Posição indisponível":formatCurrency(saldoTotal)}
@@ -36,16 +36,14 @@ export function BalanceCard({ saldoTotal, saldoContas, saldoInvestimentos, valua
         {/* SUBTÍTULO DETALHADO */}
         <div className="flex flex-wrap items-center gap-2 mt-2 text-[10px] uppercase font-bold text-text-muted tracking-wider">
           <span className="flex items-center gap-1">
-            Contas (inclui arquivadas): <PrivacyBlur>{saldoContas===null?"indisponível":formatCurrency(saldoContas)}</PrivacyBlur>
+            Contas ativas: <PrivacyBlur>{saldoContas===null?"indisponível":formatCurrency(saldoContas)}</PrivacyBlur>
           </span>
           <span className="w-1 h-1 bg-text-muted rounded-full"></span>
           <span className="flex items-center gap-1">
             Investimentos avaliados: <PrivacyBlur>{saldoInvestimentos===null?"indisponível":formatCurrency(saldoInvestimentos)}</PrivacyBlur>
           </span>
         </div>
-        <p className="mt-2 text-xs text-text-muted">
-          {valuationComplete ? "Dívida e crédito de cartões não incluídos." : "Há investimentos sem avaliação; total completo indisponível. Dívida e crédito de cartões não incluídos."}
-        </p>
+
       </div>
     </div>
   );

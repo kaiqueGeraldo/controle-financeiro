@@ -82,7 +82,7 @@ public class InvestmentService {
     public InvestmentResponseDTO create(CreateInvestmentDTO data, User user) {
         if(data.goalId()!=null)inventoryGuard.structure(user.getId());
         else inventoryGuard.writer(user.getId());
-        log.info("SERVICE: Iniciando criação de ativo '{}' ({}) para usuário {}", data.ticker(), data.type(), user.getId());
+        log.info("Criando ativo.");
 
         Investment investment = new Investment();
         investment.setReportingKnownFrom(LocalDate.now(clock));
@@ -111,7 +111,7 @@ public class InvestmentService {
         }
 
         if (data.goalId() != null) {
-            log.info("SERVICE: Vinculando ativo '{}' à Meta ID {}", data.ticker(), data.goalId());
+            log.info("Vinculando ativo à meta.");
             Goal goal = goalRepository.findById(data.goalId())
                     .orElseThrow(() -> new ResourceNotFoundException("Meta não encontrada"));
 
@@ -122,7 +122,7 @@ public class InvestmentService {
         }
 
         Investment saved = investmentRepository.save(investment);
-        log.info("SERVICE: Ativo criado com sucesso. ID: {}", saved.getId());
+        log.info("Ativo criado com sucesso.");
         return new InvestmentResponseDTO(saved);
     }
 
@@ -140,7 +140,7 @@ public class InvestmentService {
     }
 
     private InvestTransactionResponseDTO performOperationOnce(InvestmentOperationDTO data, User user) {
-        log.info("SERVICE: Processando operação de {} no ativo ID {}", data.type(), data.investmentId());
+        log.info("Processando operação de investimento.");
         ZonedDateTime now = ZonedDateTime.now(clock);
 
         // Same global source order as allocation moves: account before investment.

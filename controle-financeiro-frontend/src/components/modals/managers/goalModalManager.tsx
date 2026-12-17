@@ -1,6 +1,6 @@
 "use client";
 
-import { useGoalModals } from "@/contexts/modals/goalModalContext";
+import { useGoalModalState } from "@/contexts/modals/goalModalContext";
 import { useGoalsContext } from "@/contexts/goalsContext";
 import { useFinanceData } from "@/hooks/useFinanceData";
 import { goalService } from "@/services/goalService";
@@ -13,7 +13,7 @@ import { useToast } from "@/contexts/toastContext";
 import { getErrorMessage } from "@/utils/errors";
 
 export function GoalModalManager() {
-  const modals = useGoalModals();
+  const modals = useGoalModalState();
   const { refreshGoals } = useGoalsContext();
   const finance = useFinanceData();
   const toast = useToast();

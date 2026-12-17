@@ -27,10 +27,10 @@ test("A cadastro, rascunho, aplicação E01, recibo e releitura",async({page})=>
  await save("A-cookie-transport",{auxiliaryStatus,browserStatus,cookies:(await page.context().cookies()).map(({name,secure,httpOnly,sameSite,domain,path})=>({name,secure,httpOnly,sameSite,domain,path}))});
  expect(browserStatus).toBe(200);
  await page.getByLabel("Nome preferido (opcional)").fill("CF032 rascunho persistido");
- await page.getByLabel("Confirmo que os saldos não incluem movimentos que registrarei novamente").check();
- await page.getByLabel("Confirmo que o caixa da corretora não inclui o valor dos ativos aplicados").check();
- await page.getByRole("button",{name:"Salvar rascunho",exact:true}).click();
- await expect(page.getByRole("status").filter({hasText:"Últimas respostas confirmadas"})).toBeVisible();
+ await page.getByLabel("Não vou lançar de novo o que já entrou no saldo.").check();
+ await page.getByLabel("Deixei os investimentos fora do saldo em conta.").check();
+ await page.getByLabel("Opções do rascunho").click(); await page.getByRole("button",{name:"Salvar rascunho",exact:true}).click();
+ await expect(page.getByRole("status").filter({hasText:"Rascunho salvo"})).toBeVisible();
  await page.reload();await expect(page.getByLabel("Nome preferido (opcional)")).toHaveValue("CF032 rascunho persistido");
  expect((await sql(page,person.email,"A-draft")).applications).toBe(0);
  const fixture=await e01(page,"a",person);const state=await financial(page,person.email,"A-applied","1300.00","350.00");
@@ -113,7 +113,7 @@ test("C relatório e XLSX real com datas, origens, estados e totais independente
  const book=await download(page,"C-october.xlsx");const all=JSON.stringify(book);
  expect(all).toContain("250.10");expect(all).toContain("162.20");expect(all).toContain("87.90");
  expect(JSON.stringify(book["Cobertura"])).toContain("PARTIAL");expect(all).toContain("22/10/2026");expect(all).toContain("15/10/2026");
- const extract=book["Extrato Financeiro"];expect(Array.isArray(extract)).toBe(true);
+ const extract=book["Dados completos"];expect(Array.isArray(extract)).toBe(true);
  const lines=extract as unknown[][];
  // Keep the precision check red, while inspecting independent monetary columns.
  expect.soft(lines.find(r=>r[2]==="CF032 receita")?.slice(0,3),"Export must preserve the supplied wall-clock seconds; no precision exception is approved").toEqual(["22/10/2026","12:34:56","CF032 receita"]);
@@ -122,7 +122,7 @@ test("C relatório e XLSX real com datas, origens, estados e totais independente
  expect(lines.find(r=>r[2]==="CF032 despesa")?.[6]).toBe("40.2");
  expect(lines.find(r=>r[2]==="CF032 receita")?.[7]).toBe("SETTLED");
  expect(lines.find(r=>r[2]==="CF032 receita")?.[8]).toBe("USER");
- const purchases=book["Consumo cartão"];expect(Array.isArray(purchases)).toBe(true);
+ const purchases=book["Cartões"];expect(Array.isArray(purchases)).toBe(true);
  // The sheet may detail installments; three40 rows reconcile the single120 purchase.
  const purchaseRows=(purchases as unknown[][]).slice(1);expect(purchaseRows.map(r=>r[3]).sort()).toEqual(["40.0","40.0","40.0"]);expect(purchaseRows.map(r=>r[0])).toEqual(["15/10/2026","15/10/2026","15/10/2026"]);
  // A distinct period cannot acquire October flows; the current position remains dated.
@@ -134,7 +134,7 @@ test("C relatório e XLSX real com datas, origens, estados e totais independente
 test("E legado conserva proveniência, UNKNOWN e complemento sem histórico fictício",async({page})=>{
  const person=await register(page,"legacy");const seeded=await page.request.post(`${process.env.CF032_OBSERVER}/legacy?email=${encodeURIComponent(person.email)}`);expect(seeded.ok(),await seeded.text()).toBe(true);
  const before=await sql(page,person.email,"E-before");const account=rows(before.accounts)[0];
- await page.goto("/onboarding");await expect(page.getByRole("heading",{name:"Organize seu ponto de partida"})).toBeVisible();
+ await page.goto("/onboarding");await expect(page.getByRole("heading",{name:"Configuração inicial"})).toBeVisible();
  const sections:Record<string,{answer:string;items:unknown[]}>=Object.fromEntries(["accounts","cards","investments","goals","allocations","forecasts"].map(k=>[k,{answer:"NONE",items:[]}]));
  sections.accounts={answer:"PROVIDED",items:[{tempId:randomUUID(),action:"LINK",ref:{kind:"ACCOUNT",id:account.id}}]};
  const payload={context:{currency:"BRL",baseDate:day,boundaryAcknowledged:true,cashOnlyAcknowledged:true},currentStep:"REVIEW",sections};

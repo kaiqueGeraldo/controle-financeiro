@@ -26,13 +26,27 @@ function isConnectionFailure(error: unknown): boolean {
   );
 }
 
+// The BFF owns response caching. Upstream cookies and cache policies never
+// cross this boundary, including for authentication and error responses.
+const noStore = { "Cache-Control": "no-store" };
+
 function forwardedResponseHeaders(response: Response): Headers {
-  const headers = new Headers();
-  for (const name of ["content-type", "content-disposition", "cache-control"]) {
+  const headers = new Headers(noStore);
+  for (const name of ["content-type", "content-disposition"]) {
     const value = response.headers.get(name);
     if (value) headers.set(name, value);
   }
   return headers;
+}
+
+function validProductionBase(base: string): boolean {
+  if (!/^https:\/\/[^/]/i.test(base) || /[?#\\\s]/.test(base)) return false;
+  try {
+    const url = new URL(base);
+    return !url.username && !url.password;
+  } catch {
+    return false;
+  }
 }
 
 export async function proxyRequest(request: NextRequest, context: RouteContext) {
@@ -41,11 +55,11 @@ export async function proxyRequest(request: NextRequest, context: RouteContext) 
   if (process.env.VERCEL_ENV === "preview") {
     return NextResponse.json(
       { message: "Operações indisponíveis neste ambiente de prévia." },
-      { status: 503, headers: { "Cache-Control": "no-store" } },
+      { status: 503, headers: noStore },
     );
   }
   if (request.signal.aborted) {
-    return new NextResponse(null, { status: 499 });
+    return new NextResponse(null, { status: 499, headers: noStore });
   }
   const timeoutController = new AbortController();
   let timedOut = false;
@@ -59,19 +73,18 @@ export async function proxyRequest(request: NextRequest, context: RouteContext) 
   try {
     const resolvedParams = await context.params;
     const path = resolvedParams.path.join("/");
-    const upstreamBase = (process.env.BACKEND_API_URL || "http://localhost:8080").replace(/\/$/, "");
-    const backendUrl = new URL(`${upstreamBase}/${path}${request.nextUrl.search}`);
-    const accessKey = process.env.VERCEL_ENV === "production"
-      ? process.env.BFF_UPSTREAM_ACCESS_KEY
-      : undefined;
-    if (accessKey !== undefined &&
-        (!/^[0-9a-f]{64}$/.test(accessKey) || backendUrl.protocol !== "https:" ||
-          backendUrl.username !== "" || backendUrl.password !== "")) {
+    const production = process.env.VERCEL_ENV === "production";
+    const upstreamBase = (process.env.BACKEND_API_URL || (production ? "" : "http://localhost:8080"))
+      .replace(/\/$/, "");
+    const accessKey = production ? process.env.BFF_UPSTREAM_ACCESS_KEY : undefined;
+    if (production && (!accessKey || !/^[0-9a-f]{64}$/.test(accessKey) ||
+        !validProductionBase(upstreamBase))) {
       return NextResponse.json(
         { message: "Destino da API indisponível." },
-        { status: 503, headers: { "Cache-Control": "no-store" } },
+        { status: 503, headers: noStore },
       );
     }
+    const backendUrl = new URL(`${upstreamBase}/${path}${request.nextUrl.search}`);
 
     const cookieStore = await cookies();
     const token = cookieStore.get("token")?.value;
@@ -100,7 +113,7 @@ export async function proxyRequest(request: NextRequest, context: RouteContext) 
     });
 
     if (response.status === 204) {
-      return new NextResponse(null, { status: 204 });
+      return new NextResponse(null, { status: 204, headers: noStore });
     }
 
     return new NextResponse(await response.arrayBuffer(), {
@@ -109,27 +122,27 @@ export async function proxyRequest(request: NextRequest, context: RouteContext) 
     });
   } catch (error: unknown) {
     if (request.signal.aborted) {
-      return new NextResponse(null, { status: 499 });
+      return new NextResponse(null, { status: 499, headers: noStore });
     }
 
     if (timedOut) {
       return NextResponse.json(
         { message: "A API demorou além do limite. Tente novamente." },
-        { status: 504 },
+        { status: 504, headers: noStore },
       );
     }
 
     if (isConnectionFailure(error)) {
       return NextResponse.json(
         { message: "Servidor em manutenção ou a reiniciar. Aguarde um instante." },
-        { status: 503 },
+        { status: 503, headers: noStore },
       );
     }
 
-    console.error("Erro inesperado no BFF ao acessar a API.", error instanceof Error ? error.name : "desconhecido");
+    console.error("Erro inesperado no BFF ao acessar a API.");
     return NextResponse.json(
       { message: "Erro interno no proxy (BFF)." },
-      { status: 500 },
+      { status: 500, headers: noStore },
     );
   } finally {
     clearTimeout(timeoutId);

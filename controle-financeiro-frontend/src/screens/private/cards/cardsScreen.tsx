@@ -1,5 +1,8 @@
 "use client";
 
+import { ArchivedInvoices } from "@/components/screens/cards/archivedInvoices";
+import { ArchiveLink } from "@/components/screens/configuracoes/archiveLink";
+
 import { NewCardTransactionModal } from "@/components/forms/newCardTransactionModal";
 import { PayInvoiceModal } from "@/components/forms/payInvoiceModal";
 import { ReorderModal } from "@/components/forms/reorderModal";
@@ -12,6 +15,8 @@ import { useCardModals } from "@/contexts/modals/cardModalContext";
 import { useCards } from "@/hooks/useCards";
 import { cardService } from "@/services/cardService";
 import { ArrowUpDown, CreditCard, Loader2, Plus, Receipt } from "lucide-react";
+import { useToast } from "@/contexts/toastContext";
+import { ApiError } from "@/services/api";
 import { useState } from "react";
 import { useBrowserToday } from "@/contexts/browserTodayContext";
 
@@ -24,8 +29,10 @@ export default function CartoesScreen({ referenceDay }: { referenceDay?: string 
   const { openNewCard } = useCardModals();
 
   const {
+    privacyMode,
     userId,
-    cards,
+    activeCards: active,
+    archivedCards: archived,
     accounts,
     categories,
     isLoading,
@@ -42,6 +49,7 @@ export default function CartoesScreen({ referenceDay }: { referenceDay?: string 
     closeCardDetails,
     changeMonth,
     deleteCard,
+    setArchived,
     updateCardLimit,
     refreshAll,
     canGoBack,
@@ -53,7 +61,11 @@ export default function CartoesScreen({ referenceDay }: { referenceDay?: string 
   const [transactionToDelete, setTransactionToDelete] = useState<string | null>(
     null,
   );
-  const [cardToDelete, setCardToDelete] = useState<string | null>(null);
+  const toast = useToast();
+  const [action, setAction] = useState<"archive" | "restore" | "delete" | null>(null);
+  const deleting = action === "delete";
+  const archiving = action === "archive";
+  const verb = deleting ? "Excluir" : archiving ? "Arquivar" : "Reativar";
   const [isReorderOpen, setIsReorderOpen] = useState(false);
 
   if (isLoading) {
@@ -77,7 +89,7 @@ export default function CartoesScreen({ referenceDay }: { referenceDay?: string 
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {cards.length > 1 && (
+            {active.length > 1 && (
               <button
                 onClick={() => setIsReorderOpen(true)}
                 className="p-2.5 md:px-4 md:py-2.5 flex items-center justify-center gap-2 bg-bg-surface hover:bg-bg-surface-hover border border-border-divider text-text-main rounded-xl font-bold text-sm transition shadow-sm cursor-pointer"
@@ -87,7 +99,7 @@ export default function CartoesScreen({ referenceDay }: { referenceDay?: string 
                 <span className="hidden lg:inline">Organizar</span>
               </button>
             )}
-            {cards.length > 0 && (
+            {active.length > 0 && (
               <button
                 onClick={() => setIsTransactionOpen(true)}
                 className="p-2.5 md:px-4 md:py-2.5 flex items-center justify-center gap-2 bg-bg-surface hover:bg-bg-surface-hover border border-border-divider text-text-main rounded-xl font-bold text-sm transition shadow-sm cursor-pointer"
@@ -120,28 +132,32 @@ export default function CartoesScreen({ referenceDay }: { referenceDay?: string 
           available={summary.available}
         />
 
-        <div className="mb-4 flex items-center justify-between">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-bold text-text-muted uppercase tracking-wider">
             Cartões Ativos
           </h2>
+          <ArchiveLink count={archived.length} />
+          {archived.length > 0 && (
+            <ArchivedInvoices cards={archived} onSelect={selectCard} privacyMode={privacyMode} />
+          )}
         </div>
 
         {/* GRID DE CARTÕES */}
-        {cards.length === 0 ? (
+        {active.length === 0 ? (
           <div className="text-center py-20 flex flex-col items-center border-2 border-dashed border-zinc-900 rounded-3xl bg-bg-base/50">
             <div className="w-16 h-16 bg-bg-surface rounded-full flex items-center justify-center mb-4">
               <CreditCard className="w-8 h-8 text-zinc-700" />
             </div>
             <p className="text-text-muted font-medium">
-              Nenhum cartão cadastrado.
+              {archived.length ? "Nenhum cartão ativo." : "Nenhum cartão cadastrado."}
             </p>
             <p className="text-text-muted text-sm mt-1">
-              Adicione seu primeiro cartão para controlar faturas.
+              {archived.length ? "Reative um cartão em Itens arquivados ou adicione outro." : "Adicione seu primeiro cartão para controlar faturas."}
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {cards.map((cartao) => (
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] items-start gap-6">
+            {active.map((cartao) => (
               <CreditCardItem
                 key={cartao.id}
                 card={cartao}
@@ -150,11 +166,14 @@ export default function CartoesScreen({ referenceDay }: { referenceDay?: string 
             ))}
           </div>
         )}
+
         </>}
       </main>
 
       {/* MODAL DETALHES */}
       <InvoiceDetails
+        accounts={accounts}
+        privacyMode={privacyMode}
         referenceDay={referenceDay}
         isOpen={!!selectedCardId}
         onClose={closeCardDetails}
@@ -174,7 +193,8 @@ export default function CartoesScreen({ referenceDay }: { referenceDay?: string 
           await refreshAll();
         }}
         onDeleteTransaction={async (id) => setTransactionToDelete(id)}
-        onDelete={() => setCardToDelete(selectedCardId)}
+        onArchive={() => setAction(selectedCard?.archived ? "restore" : "archive")}
+        onDelete={() => setAction("delete")}
         onUpdateLimit={(limit) => updateCardLimit(selectedCardId!, limit)}
       />
 
@@ -193,6 +213,7 @@ export default function CartoesScreen({ referenceDay }: { referenceDay?: string 
 
       {selectedCard && (
         <PayInvoiceModal
+          privacyMode={privacyMode}
           ownerId={userId}
           isOpen={isPayModalOpen}
           onClose={() => setIsPayModalOpen(false)}
@@ -200,9 +221,9 @@ export default function CartoesScreen({ referenceDay }: { referenceDay?: string 
           cardId={selectedCard.id}
           cardName={selectedCard.name}
           accounts={accounts}
-          currentInvoiceValue={invoiceDetails?.payableAmount ?? 0}
-          originalConsumption={invoiceDetails?.totalAmount ?? 0}
-          creditBalance={selectedCard.creditBalance ?? 0}
+          currentInvoiceValue={invoiceDetails?.payableAmount ?? null}
+          originalConsumption={invoiceDetails?.totalAmount ?? null}
+          creditBalance={selectedCard.creditBalance}
           month={viewDate.getMonth() + 1}
           year={viewDate.getFullYear()}
         />
@@ -225,18 +246,29 @@ export default function CartoesScreen({ referenceDay }: { referenceDay?: string 
         }}
       />
 
-      {/* Modal: Excluir Cartão Inteiro */}
       <ConfirmationModal
-        isOpen={!!cardToDelete}
-        onClose={() => setCardToDelete(null)}
-        title="Excluir Cartão"
-        message="Tem certeza? Todas as faturas e compras vinculadas a este cartão serão apagadas permanentemente. Isso impactará seu extrato e planejamento."
-        confirmText="Excluir"
-        confirmColor="bg-rose-600 hover:bg-rose-700 text-text-main"
+        isOpen={!!action && !!selectedCard}
+        blockCloseWhileSaving
+        onClose={() => setAction(null)}
+        title={`${verb} ${selectedCard?.name ?? "cartão"}?`}
+        message={deleting
+          ? "Só é possível excluir cartões sem histórico ou vínculos. Para manter as faturas, arquive o cartão."
+          : archiving
+            ? "O cartão sai das novas compras. Você ainda pode consultar e pagar faturas ou reativá-lo."
+            : "O cartão volta a aparecer nas opções de compra."}
+        confirmText={verb}
+        confirmColor={deleting ? "bg-rose-600 hover:bg-rose-700 text-white" : undefined}
         onConfirm={async () => {
-          if (cardToDelete) {
-            await deleteCard(cardToDelete);
-            setCardToDelete(null);
+          if (!selectedCard || !action) return;
+          try {
+            if (deleting) await deleteCard(selectedCard.id);
+            else await setArchived(selectedCard.id, archiving);
+            toast.success(deleting ? "Cartão excluído." : archiving ? "Cartão arquivado. Para reativar, acesse Configurações → Itens arquivados." : "Cartão reativado.");
+          } catch (error) {
+            toast.error(error instanceof ApiError && error.status === 400
+              ? error.message : "Não foi possível confirmar a alteração. Confira a lista de cartões.");
+          } finally {
+            setAction(null);
           }
         }}
       />
@@ -245,9 +277,9 @@ export default function CartoesScreen({ referenceDay }: { referenceDay?: string 
         isOpen={isReorderOpen}
         onClose={() => setIsReorderOpen(false)}
         title="Organizar Cartões"
-        items={cards}
+        items={active}
         onSave={async (ids) => {
-          await cardService.reorder(ids);
+          await cardService.reorder([...ids, ...archived.map(card => card.id)]);
           void refreshAll().catch(() => undefined);
         }}
         renderItem={(card) => (

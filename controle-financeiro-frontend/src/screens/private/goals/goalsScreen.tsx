@@ -2,6 +2,8 @@
 
 import { GoalDetails } from "@/components/screens/goals/goalDetails";
 import { GoalPurchases } from "@/components/screens/goals/goalPurchases";
+import { monetaryAggregate } from "@/utils/monetaryAggregate";
+import { goalProgress, goalReserve } from "@/utils/goalProgress";
 import { GoalItem } from "@/components/screens/goals/goalItem";
 import { GoalsSummary } from "@/components/screens/goals/goalsSummary";
 import { DataLoadError } from "@/components/screens/dashboard/dataLoadError";
@@ -34,24 +36,21 @@ export default function GoalsScreen() {
     () => goals.filter((m) => m.type === "MONETARY"),
     [goals],
   );
-  const totalFinanceiroAtual = metasFinanceiras.reduce(
-    (acc, m) => acc + m.currentValue,
-    0,
-  );
-  const totalFinanceiroAlvo = metasFinanceiras.reduce(
-    (acc, m) => acc + m.targetValue,
-    0,
-  );
+  const reserves = metasFinanceiras.map(goalReserve);
+  const totalFinanceiroAtual = reserves.every((amount): amount is number => amount !== null)
+    ? monetaryAggregate(reserves)
+    : null;
+  const totalFinanceiroAlvo = monetaryAggregate(metasFinanceiras.map(goal => goal.targetValue));
 
-  const progressoGeral =
-    goals.length > 0
-      ? (goals.reduce(
-          (acc, m) => acc + Math.min(m.currentValue / m.targetValue, 1),
-          0,
-        ) /
-          goals.length) *
-        100
-      : 0;
+  const progressoGeral = useMemo(() => {
+    let sum = 0;
+    for (const goal of goals) {
+      const progress = goalProgress(goal);
+      if (!progress.known) return null;
+      sum += progress.ratio;
+    }
+    return goals.length ? (sum / goals.length) * 100 : 0;
+  }, [goals]);
 
   if (isLoading) {
     return (
@@ -132,7 +131,7 @@ export default function GoalsScreen() {
         isOpen={!!selectedGoalId}
         goal={selectedGoal}
         accounts={accounts}
-        cards={cards}
+        cards={cards.filter(card => !card.archived)}
         history={history}
         isHistoryLoading={isHistoryLoading}
         onClose={() => setSelectedGoalId(null)}

@@ -25,7 +25,7 @@ public class CategoryController {
 
     @PostMapping
     public ResponseEntity<CategoryResponseDTO> create(@RequestBody @Valid CreateCategoryDTO data, @AuthenticationPrincipal User user) {
-        log.info("API: Criar Categoria '{}'", data.name());
+        log.info("API: Criar categoria.");
         var newCategory = service.create(data, user);
         return ResponseEntity.ok(newCategory);
     }
@@ -49,14 +49,14 @@ public class CategoryController {
             @PathVariable UUID id,
             @RequestBody @Valid CreateCategoryDTO data,
             @AuthenticationPrincipal User user) {
-        log.info("API: Atualizar Categoria {}", id);
+        log.info("API: Atualizar categoria.");
         var updatedCategory = service.update(id, data, user);
         return ResponseEntity.ok(updatedCategory);
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable UUID id, @AuthenticationPrincipal User user) {
-        log.warn("API: Excluir Categoria {}", id);
+        log.warn("API: Excluir categoria.");
         service.delete(id, user);
         return ResponseEntity.noContent().build();
     }

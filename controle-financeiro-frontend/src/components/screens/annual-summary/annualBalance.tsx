@@ -1,6 +1,5 @@
-import { ReportingCoverageNotice } from "@/components/ui/reportingCoverage";
+import { CoverageLabel, reportAmount } from "@/components/ui/reportingCoverage";
 import { PrivacyBlur } from "@/components/ui/privacyBlur";
-import { formatCurrency } from "@/utils/format";
 import { Wallet } from "lucide-react";
 
 interface AnnualBalanceProps {
@@ -15,8 +14,9 @@ export function AnnualBalance({
   totalIncome,
   totalExpense,
   annualBalance,
-  investmentResult, coverage, observed,
+  coverage, investmentResult, observed,
 }: AnnualBalanceProps) {
+  const negative = annualBalance == null ? observed?.balance?.startsWith("-") : annualBalance < 0;
   return (
     <div className="bg-bg-surface border border-border-divider rounded-3xl p-6 md:p-8 relative overflow-hidden">
       <div className="absolute top-0 right-0 w-64 h-64 bg-blue-500/5 rounded-full blur-3xl -mr-16 -mt-16 pointer-events-none"></div>
@@ -25,7 +25,7 @@ export function AnnualBalance({
         <div className="flex items-center gap-2 text-text-muted">
           <Wallet className="w-5 h-5" />
           <h3 className="text-sm font-bold uppercase tracking-wider">
-            Resultado gerencial do ano
+            Resultado registrado no ano<CoverageLabel coverage={coverage} />
           </h3>
         </div>
       </div>
@@ -34,7 +34,7 @@ export function AnnualBalance({
         {investmentResult !== undefined && <div className="bg-bg-base/50 p-4 rounded-2xl border border-border-divider/50">
           <p className="text-text-muted text-xs mb-1 uppercase font-bold">Ganho/perda realizados de investimentos</p>
           <PrivacyBlur className="text-xl font-bold text-text-main">
-            {investmentResult === null ? "Indisponível" : formatCurrency(investmentResult)}
+            {reportAmount(investmentResult, observed?.investmentResult)}
           </PrivacyBlur>
         </div>}
         <div className="bg-bg-base/50 p-4 rounded-2xl border border-border-divider/50">
@@ -42,7 +42,7 @@ export function AnnualBalance({
             Receitas realizadas
           </p>
           <PrivacyBlur className="text-xl font-bold text-emerald-500">
-            {totalIncome === null ? "Indisponível" : formatCurrency(totalIncome)}
+            {reportAmount(totalIncome, observed?.income)}
           </PrivacyBlur>
         </div>
         <div className="bg-bg-base/50 p-4 rounded-2xl border border-border-divider/50">
@@ -50,7 +50,7 @@ export function AnnualBalance({
             Consumo e encargos
           </p>
           <PrivacyBlur className="text-xl font-bold text-rose-500">
-            {totalExpense === null ? "Indisponível" : formatCurrency(totalExpense)}
+            {reportAmount(totalExpense, observed?.expense)}
           </PrivacyBlur>
         </div>
         <div className="bg-bg-base/50 p-4 rounded-2xl border border-border-divider/50">
@@ -58,14 +58,13 @@ export function AnnualBalance({
             Resultado do período
           </p>
           <PrivacyBlur
-            className={`text-xl font-bold ${annualBalance === null || annualBalance >= 0 ? "text-blue-400" : "text-rose-400"}`}
+            className={`text-xl font-bold ${negative ? "text-rose-400" : "text-blue-400"}`}
           >
-            {annualBalance === null ? "Indisponível" : formatCurrency(annualBalance)}
+            {reportAmount(annualBalance, observed?.balance)}
           </PrivacyBlur>
         </div>
       </div>
-      <ReportingCoverageNotice coverage={coverage} observed={observed?{Receitas:observed.income,Consumo:observed.expense,Resultado:observed.balance,"Ganho/perda":observed.investmentResult}:undefined}/>
-      <p className="mt-4 text-xs text-text-muted">Abertura, transferências e principal investido não são resultado. Lançamentos legados de origem desconhecida exigem reconciliação.</p>
+
     </div>
   );
 }

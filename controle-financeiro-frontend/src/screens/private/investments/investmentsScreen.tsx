@@ -91,6 +91,7 @@ export default function InvestimentosScreen() {
           lucroTotal={lucroTotal}
           rentabilidadeGeral={rentabilidadeGeral}
           valuationComplete={valuationComplete}
+          hasValuation={investments.some(asset => asset.valuationAmount != null)}
         />
 
         <div className="mb-4 flex items-center justify-between">
@@ -118,7 +119,7 @@ export default function InvestimentosScreen() {
               <InvestmentItem
                 key={ativo.id}
                 asset={ativo}
-                totalPortfolioValue={totalInvestido}
+                totalPortfolioValue={valuationComplete ? totalInvestido : null}
                 onClick={() => setSelectedInvestmentId(ativo.id)}
               />
             ))}

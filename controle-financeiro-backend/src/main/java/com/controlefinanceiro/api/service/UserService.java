@@ -130,7 +130,7 @@ public class UserService {
                     emailService.sendTemplatedEmail(emailToNotify, "Conta Excluída com Sucesso", "Até logo!", farewellBody);
                 } catch (RuntimeException failure) {
                     // A rejected async submission cannot undo a committed deletion or report it as rolled back.
-                    log.error("Não foi possível agendar a notificação após exclusão confirmada", failure);
+                    log.error("Falha ao agendar notificação após exclusão confirmada (tipo={}).", failure.getClass().getSimpleName());
                 }
             }
         });

@@ -282,7 +282,7 @@ class TemporalBrowserApiPostgresE2E {
     private void assertExport(Path workbookPath, String tag) throws IOException {
         assertThat(workbookPath).isRegularFile();
         try (Workbook workbook = new XSSFWorkbook(Files.newInputStream(workbookPath))) {
-            Sheet sheet = workbook.getSheet("Extrato Financeiro");
+            Sheet sheet = workbook.getSheet("Dados completos");
             assertThat(sheet).isNotNull();
 
             boolean found = false;
@@ -290,13 +290,13 @@ class TemporalBrowserApiPostgresE2E {
             for (Row row : sheet) {
                 if (row.getCell(2) != null && (tag + "-transacao").equals(row.getCell(2).getStringCellValue())
                         && row.getCell(0) != null && "30/01/2027".equals(row.getCell(0).getStringCellValue())) {
-                    assertThat(row.getCell(1).getStringCellValue()).isEqualTo("23:30");
+                    assertThat(row.getCell(1).getStringCellValue()).isEqualTo("23:30:00");
                     originalPreserved = true;
                 }
                 if (row.getCell(2) != null && (tag + "-transacao").equals(row.getCell(2).getStringCellValue())
                         && row.getCell(0) != null && "29/01/2027".equals(row.getCell(0).getStringCellValue())) {
                     assertThat(row.getCell(0).getStringCellValue()).isEqualTo("29/01/2027");
-                    assertThat(row.getCell(1).getStringCellValue()).isEqualTo("08:15");
+                    assertThat(row.getCell(1).getStringCellValue()).isEqualTo("08:15:00");
                     found = true;
                 }
             }

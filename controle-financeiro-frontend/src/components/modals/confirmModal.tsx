@@ -14,6 +14,7 @@ interface ConfirmationModalProps {
   cancelColor?: string;
   isLoading?: boolean;
   hideCancel?: boolean;
+  blockCloseWhileSaving?: boolean;
 }
 
 export function ConfirmationModal({
@@ -28,6 +29,7 @@ export function ConfirmationModal({
   cancelColor = "bg-bg-surface-hover text-text-muted hover:bg-bg-button-hover",
   isLoading = false,
   hideCancel = false,
+  blockCloseWhileSaving = false,
 }: ConfirmationModalProps) {
   const [internalLoading, setInternalLoading] = useState(false);
 
@@ -43,7 +45,7 @@ export function ConfirmationModal({
   const isButtonDisabled = isLoading || internalLoading;
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={title}>
+    <Modal preventClose={blockCloseWhileSaving && isButtonDisabled} isOpen={isOpen} onClose={onClose} title={title}>
       <div className="flex flex-col gap-2">
         <p className="text-text-modal text-sm">{message}</p>
 

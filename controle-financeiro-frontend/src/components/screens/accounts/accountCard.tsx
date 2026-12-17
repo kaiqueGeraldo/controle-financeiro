@@ -68,17 +68,17 @@ export function AccountCard({
     <motion.div whileHover={{ y: -4 }} className="relative group w-full">
       {/* Container Principal com Gradiente Sutil */}
       <div
-        role={isHidden ? "presentation" : "button"}
-        tabIndex={isHidden ? -1 : 0}
-        aria-label={`Ver extrato da conta ${account.name}`}
+        role={isHidden ? undefined : "button"}
+        tabIndex={isHidden ? undefined : 0}
+        aria-label={isHidden ? undefined : `Ver extrato da conta ${account.name}`}
         onClick={isHidden ? undefined : onClick}
-        onKeyDown={(e) => {
-          if (!isHidden && (e.key === "Enter" || e.key === " ")) {
-            e.preventDefault();
+        onKeyDown={(event) => {
+          if (!isHidden && (event.key === "Enter" || event.key === " ")) {
+            event.preventDefault();
             onClick();
           }
         }}
-        className={`relative bg-bg-surface border border-border-divider p-5 rounded-2xl overflow-hidden h-full flex flex-col justify-between shadow-lg transition-all ${isHidden ? "cursor-default" : "cursor-pointer hover:border-border-divider focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2 focus:ring-offset-bg-base"}`}
+        className="relative bg-bg-surface border border-border-divider p-5 rounded-2xl overflow-hidden h-full flex flex-col justify-between shadow-lg transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
       >
         {/* Background Decorativo (Noise/Gradient) */}
         <div
@@ -89,7 +89,7 @@ export function AccountCard({
         />
 
         {/* Topo: Ícone + Menu */}
-        <div className="flex justify-between items-start mb-6 z-10">
+        <div className="flex justify-between items-start mb-6 z-10 pr-8">
           <div className="flex items-center gap-3">
             <div
               className="w-10 h-10 rounded-xl flex items-center justify-center bg-bg-base border border-border-divider shadow-inner"
@@ -106,34 +106,6 @@ export function AccountCard({
               </p>
             </div>
           </div>
-
-          {/* Menu Dropdown */}
-          {!isHidden && (
-            <div onClick={(e) => e.stopPropagation()}>
-              <DropdownMenu>
-                <DropdownMenuTrigger aria-label={`Opções da conta ${account.name}`} className="text-text-muted hover:text-text-main p-1 rounded-lg hover:bg-bg-surface-hover transition outline-none">
-                  <MoreHorizontal size={18} />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  align="end"
-                  className="bg-bg-surface border border-border-divider text-text-main"
-                >
-                  <DropdownMenuItem
-                    onClick={() => onEdit(account)}
-                    className="cursor-pointer focus:bg-bg-surface-hover"
-                  >
-                    <Pencil className="w-4 h-4 mr-2" /> Editar
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() => onDelete(account.id)}
-                    className="cursor-pointer text-rose-500 focus:bg-rose-500/10 focus:text-rose-500"
-                  >
-                    <Trash2 className="w-4 h-4 mr-2" /> Arquivar
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          )}
         </div>
 
         {/* Valor */}
@@ -152,6 +124,33 @@ export function AccountCard({
           style={{ backgroundColor: accentColor }}
         />
       </div>
+      {/* Menu Dropdown */}
+      {!isHidden && (
+        <div className="absolute top-5 right-5 z-20">
+          <DropdownMenu>
+            <DropdownMenuTrigger aria-label={`Opções da conta ${account.name}`} className="text-text-muted hover:text-text-main p-1 rounded-lg hover:bg-bg-surface-hover transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500">
+              <MoreHorizontal size={18} />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="end"
+              className="bg-bg-surface border border-border-divider text-text-main"
+            >
+              <DropdownMenuItem
+                onClick={() => onEdit(account)}
+                className="cursor-pointer focus:bg-bg-surface-hover"
+              >
+                <Pencil className="w-4 h-4 mr-2" /> Editar
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => onDelete(account.id)}
+                className="cursor-pointer text-rose-500 focus:bg-rose-500/10 focus:text-rose-500"
+              >
+                <Trash2 className="w-4 h-4 mr-2" /> Arquivar
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      )}
     </motion.div>
   );
 }

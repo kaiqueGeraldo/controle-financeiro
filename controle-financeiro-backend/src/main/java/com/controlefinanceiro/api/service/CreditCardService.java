@@ -72,7 +72,7 @@ public class CreditCardService {
         if (!validMoney(data.limit(), false)) {
             throw new BusinessRuleException("Limite deve ser positivo, em centavos e ter até 12 dígitos inteiros.");
         }
-        log.info("Criando cartão '{}' (Final {})", data.name(), data.last4Digits());
+        log.info("Criando cartão.");
         CreditCard card = new CreditCard();
         card.setReportingKnownFrom(LocalDate.now(clock));
         card.setName(data.name());
@@ -93,6 +93,7 @@ public class CreditCardService {
         inventoryGuard.writer(user.getId());
         CreditCard card = cardRepository.findOwnedForPayment(data.cardId(), user.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Cartão não encontrado"));
+        requireActive(card);
         if (cardOpeningBatchRepository.existsByCardId(card.getId())
                 || cardTransactionRepository.existsByInvoiceCardId(card.getId())) {
             throw new BusinessRuleException("Posição inicial do cartão já registrada.");
@@ -169,22 +170,34 @@ public class CreditCardService {
     }
 
     @Transactional
+    public void setArchived(UUID id, boolean archived, User user) {
+        inventoryGuard.writer(user.getId());
+        CreditCard card = cardRepository.findOwnedForPayment(id, user.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Cartão não encontrado"));
+        if (card.isArchived() == archived) return;
+        card.setArchived(archived);
+        eventPublisher.publishEvent(new UserFinancialDataChangedEvent(user.getId(), LocalDate.now(clock).getYear()));
+    }
+
+    private static void requireActive(CreditCard card) {
+        if (card.isArchived()) {
+            throw new BusinessRuleException("Cartão arquivado. Reative o cartão para registrar novas despesas.");
+        }
+    }
+
+    @Transactional
     public void deleteCard(UUID id, User user) {
         inventoryGuard.writer(user.getId());
-        log.warn("SERVICE: Iniciando exclusão do Cartão {} e suas dependências.", id);
-
-        CreditCard card = cardRepository.findById(id)
+        CreditCard card = cardRepository.findOwnedForPayment(id, user.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Cartão não encontrado"));
 
-        if (!card.getUser().getId().equals(user.getId())) {
-            throw new ResourceNotFoundException("Cartão não encontrado");
-        }
-
-        if (cardTransactionRepository.existsByInvoiceCardId(id)
+        if (card.getCreditBalance().signum() != 0
+                || cardTransactionRepository.existsByInvoiceCardId(id)
                 || cardPaymentRepository.existsByInvoiceCardId(id)
                 || cardRefundRepository.existsByCardId(id)
-                || cardOpeningBatchRepository.existsByCardId(id)) {
-            throw new BusinessRuleException("Cartão com histórico financeiro não pode ser excluído; arquive ou estorne as compras.");
+                || cardOpeningBatchRepository.existsByCardId(id)
+                || planItemRepository.existsByCardId(id)) {
+            throw new BusinessRuleException("Cartão com histórico, crédito ou planejamento não pode ser excluído. Arquive o cartão para preservá-lo.");
         }
 
         // Faturas vazias não carregam fatos financeiros.
@@ -192,40 +205,34 @@ public class CreditCardService {
                 "DELETE FROM Invoice i WHERE i.card.id = :cardId"
         ).setParameter("cardId", id).executeUpdate();
 
-        // 3. Excluir os itens de planejamento (PlanItem) vinculados a este cartão
-        entityManager.createQuery(
-                "DELETE FROM PlanItem p WHERE p.card.id = :cardId"
-        ).setParameter("cardId", id).executeUpdate();
-
-        // 4. Excluir o cartão base
         cardRepository.delete(card);
 
-        // 5. Atualizar o cache de Dashboards e Resumo Anual
         eventPublisher.publishEvent(new UserFinancialDataChangedEvent(user.getId(), LocalDate.now(clock).getYear()));
 
-        log.info("SERVICE: Cartão {} excluído com sucesso do banco de dados.", id);
+        log.info("Cartão excluído com sucesso.");
     }
 
     // --- TRANSAÇÕES DE CARTÃO ---
 
+    // Limita o trabalho síncrono por compra antes de adquirir a trava do titular.
+    private static final int MAX_PURCHASE_INSTALLMENTS = 120;
+
     @Transactional
     public UUID createTransaction(CreateCardTransactionDTO data, User user) {
+        int parcelas = data.totalInstallments() == null ? 1 : data.totalInstallments();
+        if (parcelas > MAX_PURCHASE_INSTALLMENTS) {
+            throw new BusinessRuleException("Máximo de " + MAX_PURCHASE_INSTALLMENTS + " parcelas por compra.");
+        }
         inventoryGuard.writer(user.getId());
-        log.info("Nova compra no cartão ID {}: {} ({}x)", data.cardId(), data.amount(), data.totalInstallments());
+        log.info("Processando compra no cartão.");
         ZonedDateTime now = ZonedDateTime.now(clock);
         LocalTime operationTime = DateUtil.getTimeOrDefault(data.time(), now.toLocalTime());
 
-        CreditCard card = cardRepository.findByIdForUpdate(data.cardId()).orElseThrow(() -> new ResourceNotFoundException("Cartão não encontrado"));
-        if (!card.getUser().getId().equals(user.getId())) {
-            throw new ResourceNotFoundException("Cartão não encontrado");
-        }
+        CreditCard card = cardRepository.findOwnedForPayment(data.cardId(), user.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Cartão não encontrado"));
+        requireActive(card);
+        Category category = purchaseCategory(data.categoryId(), user.getId());
 
-        Category category = categoryRepository.findById(data.categoryId()).orElseThrow(() -> new ResourceNotFoundException("Categoria não encontrada"));
-        if (!category.getUser().getId().equals(card.getUser().getId())) {
-            throw new ResourceNotFoundException("Categoria não encontrada");
-        }
-
-        int parcelas = data.totalInstallments() == null ? 1 : data.totalInstallments();
         if (!validMoney(data.amount(), false)
                 || parcelas < 1 || BigDecimal.valueOf(parcelas).compareTo(data.amount().movePointRight(2)) > 0) {
             throw new BusinessRuleException("Valor deve ser positivo, em centavos, ter até 12 dígitos inteiros e cobrir todas as parcelas.");
@@ -241,17 +248,25 @@ public class CreditCardService {
         CardTransaction primeiraTransacao = null;
         UUID purchaseId = UUID.randomUUID();
         CardCycle firstCycle;
+        YearMonth lastMonth;
         try {
             firstCycle = CardCycle.forPurchase(data.date(), card.getClosingDay(), card.getDueDay());
-            firstCycle.competence().plusMonths(parcelas - 1L);
+            lastMonth = firstCycle.competence().plusMonths(parcelas - 1L);
+            if (lastMonth.getYear() > 9999) throw new BusinessRuleException("Parcelamento excede o calendário aceito.");
         } catch (DateTimeException ex) {
             throw new BusinessRuleException("Parcelamento excede o calendário aceito.");
         }
         BigDecimal creditRemaining = card.getCreditBalance();
+        YearMonth start = firstCycle.competence();
+        // Sob a trava do cartão, cada competência é visitada uma única vez.
+        Map<YearMonth, Invoice> existing = invoiceRepository.findForPurchase(
+                card.getId(), start.getYear(), start.getMonthValue(), lastMonth.getYear(), lastMonth.getMonthValue())
+                .stream().collect(Collectors.toMap(i -> YearMonth.of(i.getYear(), i.getMonth()), i -> i));
 
         for (int i = 0; i < parcelas; i++) {
             YearMonth competence = firstCycle.competence().plusMonths(i);
-            Invoice invoice = getOrCreateInvoice(card, competence.getMonthValue(), competence.getYear());
+            Invoice invoice = existing.get(competence);
+            if (invoice == null) invoice = createInvoice(card, competence.getMonthValue(), competence.getYear());
             if (invoice.getStatus() != InvoiceStatus.OPEN) {
                 throw new BusinessRuleException("Competência da compra já encerrada.");
             }
@@ -296,7 +311,7 @@ public class CreditCardService {
         card.setCreditBalance(creditRemaining);
 
         int anoInicial = data.date().getYear();
-        int anoFinal = firstCycle.competence().plusMonths(parcelas - 1).getYear();
+        int anoFinal = lastMonth.getYear();
 
         for (int ano = anoInicial; ano <= anoFinal; ano++) {
             eventPublisher.publishEvent(new UserFinancialDataChangedEvent(card.getUser().getId(), ano));
@@ -327,27 +342,35 @@ public class CreditCardService {
         return new CreditCardResponseDTO(updatedCard);
     }
 
+    private Category purchaseCategory(UUID categoryId, UUID userId) {
+        Category category = categoryRepository.findByIdAndUserId(categoryId, userId)
+                .orElseThrow(() -> new ResourceNotFoundException("Categoria não encontrada"));
+        if (category.getType() != TransactionType.EXPENSE) {
+            throw new BusinessRuleException("Selecione uma categoria de despesa para a compra.");
+        }
+        return category;
+    }
+
     @Transactional
     public CardTransactionDTO updateTransaction(UUID transactionId, UpdateCardTransactionDTO data, User user) {
         inventoryGuard.writer(user.getId());
-        CardTransaction tx = cardTransactionRepository.findById(transactionId).orElseThrow(() -> new ResourceNotFoundException("Transação não encontrada"));
-
-        if (!tx.getInvoice().getCard().getUser().getId().equals(user.getId())) {
-            throw new ResourceNotFoundException("Transação não encontrada");
-        }
+        // A edição usa a mesma ordem de travas do pagamento e do estorno. Uma leitura
+        // anterior à trava deixaria os valores da parcela desatualizados no contexto JPA.
+        UUID cardId = cardTransactionRepository.findCardIdByTransactionId(transactionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Transação não encontrada"));
+        cardRepository.findOwnedForPayment(cardId, user.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Transação não encontrada"));
+        CardTransaction tx = cardTransactionRepository.findById(transactionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Transação não encontrada"));
 
         if (tx.getInvoice().getStatus() != InvoiceStatus.OPEN) {
             throw new BusinessRuleException("Não é possível editar transações de uma fatura que já está fechada ou paga.");
         }
 
-        if (data.description() != null) tx.setDescription(data.description());
         if (data.categoryId() != null) {
-            Category cat = categoryRepository.findById(data.categoryId()).orElseThrow(() -> new ResourceNotFoundException("Categoria não encontrada"));
-            if (!cat.getUser().getId().equals(user.getId())) {
-                throw new ResourceNotFoundException("Categoria não encontrada");
-            }
-            tx.setCategory(cat);
+            tx.setCategory(purchaseCategory(data.categoryId(), user.getId()));
         }
+        if (data.description() != null) tx.setDescription(data.description());
 
         return new CardTransactionDTO(cardTransactionRepository.save(tx));
     }
@@ -397,7 +420,8 @@ public class CreditCardService {
                     invoiceValue,
                     committed,
                     card.getLimit()==null || committed==null?null:card.getLimit().subtract(committed),
-                    card.getCreditBalance()
+                    card.getCreditBalance(),
+                    card.isArchived()
             );
         }).toList();
     }
@@ -421,7 +445,10 @@ public class CreditCardService {
                 cardId, month, year, includeRolled(invoice));
 
         return new InvoiceDetailsDTO(invoice.getId(), month, year, invoice.getStatus().name(),
-                total, payable, payable.subtract(ownOutstanding), invoice.getDueDate(), invoice.getClosingDate(), transactions);
+                total, payable, payable.subtract(ownOutstanding), invoice.getDueDate(), invoice.getClosingDate(), transactions,
+                cardPaymentRepository.findByInvoiceIdOrderByPaymentDateDescCreatedAtDescIdAsc(invoice.getId()).stream()
+                        .map(p -> new InvoiceDetailsDTO.Payment(p.getId(), p.getAccountId(), p.getAmount(), p.getPaymentDate(), p.isPrepayment()))
+                        .toList());
     }
 
     private boolean includeRolled(Invoice invoice) {
@@ -517,22 +544,25 @@ public class CreditCardService {
     // --- MÉTODOS AUXILIARES ---
 
     private Invoice getOrCreateInvoice(CreditCard card, int month, int year) {
-        return invoiceRepository.findByCardIdAndMonthAndYear(card.getId(), month, year).orElseGet(() -> {
-            Invoice newInvoice = new Invoice();
-            newInvoice.setCard(card);
-            newInvoice.setMonth(month);
-            newInvoice.setYear(year);
-            newInvoice.setStatus(InvoiceStatus.OPEN);
-            CardCycle cycle;
-            try {
-                cycle = CardCycle.forCompetence(YearMonth.of(year, month), card.getClosingDay(), card.getDueDay());
-            } catch (DateTimeException ex) {
-                throw new BusinessRuleException("Fatura excede o calendário aceito.");
-            }
-            newInvoice.setClosingDate(cycle.closingDate());
-            newInvoice.setDueDate(cycle.dueDate());
-            return invoiceRepository.save(newInvoice);
-        });
+        return invoiceRepository.findByCardIdAndMonthAndYear(card.getId(), month, year)
+                .orElseGet(() -> createInvoice(card, month, year));
+    }
+
+    private Invoice createInvoice(CreditCard card, int month, int year) {
+        Invoice newInvoice = new Invoice();
+        newInvoice.setCard(card);
+        newInvoice.setMonth(month);
+        newInvoice.setYear(year);
+        newInvoice.setStatus(InvoiceStatus.OPEN);
+        CardCycle cycle;
+        try {
+            cycle = CardCycle.forCompetence(YearMonth.of(year, month), card.getClosingDay(), card.getDueDay());
+        } catch (DateTimeException ex) {
+            throw new BusinessRuleException("Fatura excede o calendário aceito.");
+        }
+        newInvoice.setClosingDate(cycle.closingDate());
+        newInvoice.setDueDate(cycle.dueDate());
+        return invoiceRepository.save(newInvoice);
     }
 
     @Transactional

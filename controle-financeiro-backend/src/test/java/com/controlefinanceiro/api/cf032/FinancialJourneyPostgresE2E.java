@@ -57,7 +57,7 @@ class FinancialJourneyPostgresE2E extends PostgresIntegrationTest {
         env.put("migrations",sql.queryForList("select version,description,checksum,success from flyway_schema_history where version is not null order by installed_rank"));
         env.put("ddl","validate");env.put("externalDoubles",List.of("EmailService","MarketDataService"));
         env.put("runtime",runtime.toString());env.put("head",System.getenv("CF032_HEAD"));
-        assertThat(sql.queryForObject("select count(*) from flyway_schema_history where success and version is not null",Integer.class)).isEqualTo(16);
+        assertThat(sql.queryForObject("select count(*) from flyway_schema_history where success and version is not null",Integer.class)).isEqualTo(17);
         assertThat(sql.queryForObject("select current_schema()",String.class)).startsWith("cf032_");
         Files.writeString(evidence.resolve("environment.json"),JSON.writeValueAsString(env));
 
@@ -149,6 +149,7 @@ class FinancialJourneyPostgresE2E extends PostgresIntegrationTest {
         try(var input=Files.newInputStream(evidence.resolve(name));var book=WorkbookFactory.create(input)) {
             for(Sheet sheet:book){var rows=new ArrayList<List<Object>>();for(Row row:sheet){var cells=new ArrayList<Object>();for(int i=0;i<row.getLastCellNum();i++){Cell c=row.getCell(i);cells.add(c==null?null:switch(c.getCellType()){case NUMERIC->java.math.BigDecimal.valueOf(c.getNumericCellValue()).toPlainString();case BOOLEAN->c.getBooleanCellValue();default->c.toString();});}rows.add(cells);}sheets.put(sheet.getSheetName(),rows);}
         }
+        assertThat(sheets.keySet()).containsExactly("Resumo", "Movimentações", "Cartões", "Cobertura", "Dados completos");
         Files.writeString(evidence.resolve(name+".analysis.json"),JSON.writeValueAsString(sheets),StandardOpenOption.CREATE_NEW);
         return sheets;
     }

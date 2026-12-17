@@ -24,7 +24,7 @@ export function InvoicesCard({ total, lista }: InvoicesCardProps) {
 
       <div className="flex flex-col h-full relative z-10">
         <span className="text-text-muted text-xs font-bold uppercase tracking-wider mb-1">
-          Faturas Abertas
+          Faturas abertas · cartões ativos
         </span>
         <PrivacyBlur className="text-3xl font-bold text-text-main mb-6 tracking-tight w-min">
           {total === null ? "Total fora da faixa" : formatCurrency(total)}
@@ -47,7 +47,7 @@ export function InvoicesCard({ total, lista }: InvoicesCardProps) {
               </div>
             ))
           ) : (
-            <div className="text-center text-text-muted text-xs py-2 font-medium">Nenhum cartão com fatura aberta.</div>
+            <div className="text-center text-text-muted text-xs py-2 font-medium">Nenhum cartão ativo.</div>
           )}
         </div>
       </div>

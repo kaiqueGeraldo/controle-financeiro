@@ -12,13 +12,14 @@ import com.controlefinanceiro.api.service.exception.InvalidFieldException;
 import com.controlefinanceiro.api.domain.user.User;
 import com.controlefinanceiro.api.service.exception.BusinessRuleException;
 import com.controlefinanceiro.api.service.exception.ResourceNotFoundException;
+import jakarta.persistence.EntityManager;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -30,6 +31,7 @@ import java.util.stream.Collectors;
 public class PlanningService {
 
     @Autowired private OwnedResourceOrder ownedOrder;
+    @Autowired private EntityManager entityManager;
 
     @Autowired
     private MonthlyPlanRepository planRepository;
@@ -38,7 +40,7 @@ public class PlanningService {
     @Autowired
     private CategoryRepository categoryRepository;
 
-    private static final Pattern INSTALLMENT_PATTERN = Pattern.compile("^(.*?)\\s*\\(?(\\d+)/(\\d+)\\)?$");
+    private static final Pattern INSTALLMENT_PATTERN = Pattern.compile("^(.*?)(\\()?(\\d+)/(\\d+)(\\))?$");
 
     @Transactional
     public PlanItemDTO updateItem(UUID id, UpdatePlanItemDTO data, User user) {
@@ -65,19 +67,13 @@ public class PlanningService {
         return convertToDTO(itemRepository.save(item));
     }
 
+    @Transactional(readOnly = true)
     public MonthlyPlanDTO getPlanByMonth(User user, Integer month, Integer year) {
         MonthlyPlan plan = planRepository.findByUserIdAndMonthAndYearWithDetails(user.getId(), month, year)
-                .orElseGet(() -> {
-                    MonthlyPlan newPlan = new MonthlyPlan();
-                    newPlan.setUser(user);
-                    newPlan.setMonth(month);
-                    newPlan.setYear(year);
-                    return planRepository.save(newPlan);
-                });
+                .orElse(null);
+        if (plan == null) return new MonthlyPlanDTO(BigDecimal.ZERO, List.of());
 
-        List<PlanItem> listaItens = plan.getItems() != null ? plan.getItems() : Collections.emptyList();
-
-        List<PlanItemDTO> items = listaItens.stream()
+        List<PlanItemDTO> items = plan.getItems().stream()
                 .sorted(java.util.Comparator.comparing(PlanItem::getOrderIndex, java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())))
                 .map(this::convertToDTO)
                 .collect(Collectors.toList());
@@ -87,7 +83,7 @@ public class PlanningService {
 
     @Transactional
     public PlanItemDTO createItem(CreatePlanItemDTO data, User user) {
-        log.info("Adicionando item ao planejamento: {} (Valor: {})", data.description(), data.amount());
+        log.info("Adicionando item ao planejamento.");
         int month = data.dueDate().getMonthValue();
         int year = data.dueDate().getYear();
 
@@ -95,14 +91,8 @@ public class PlanningService {
                 .findByIdAndUserId(data.categoryId(), user.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Categoria não encontrada"));
 
-        MonthlyPlan plan = planRepository.findByUserIdAndMonthAndYear(user.getId(), month, year)
-                .orElseGet(() -> {
-                    MonthlyPlan newPlan = new MonthlyPlan();
-                    newPlan.setUser(user);
-                    newPlan.setMonth(month);
-                    newPlan.setYear(year);
-                    return planRepository.save(newPlan);
-                });
+        lockPlan(user, month, year);
+        MonthlyPlan plan = planRepository.getOrCreate(user.getId(), month, year, BigDecimal.ZERO);
 
         PlanItem item = new PlanItem();
         item.setDescription(data.description());
@@ -117,10 +107,20 @@ public class PlanningService {
         return convertToDTO(item);
     }
 
+    // A linha pode ainda não existir. Todos os criadores manuais da mesma competência
+    // precisam aguardar o commit anterior antes de decidir entre criar e reutilizar o plano.
+    private void lockPlan(User user, int month, int year) {
+        entityManager.createNativeQuery("select 1 from pg_advisory_xact_lock(hashtextextended(cast(?1 as text), 0))")
+                .setParameter(1, "planning-month:" + user.getId() + ":" + year + ":" + month)
+                .getSingleResult();
+    }
+
     @Transactional
     public void copyFromPreviousMonth(User user, Integer targetMonth, Integer targetYear) {
         LocalDate targetDate = LocalDate.of(targetYear, targetMonth, 1);
         LocalDate prevDate = targetDate.minusMonths(1);
+
+        lockPlan(user, targetMonth, targetYear);
 
         MonthlyPlan prevPlan = planRepository.findByUserIdAndMonthAndYearWithDetails(
                 user.getId(), prevDate.getMonthValue(), prevDate.getYear()
@@ -137,68 +137,61 @@ public class PlanningService {
             }
         }
 
-        MonthlyPlan targetPlan = planRepository.findByUserIdAndMonthAndYear(user.getId(), targetMonth, targetYear)
-                .orElseGet(() -> {
-                    MonthlyPlan newPlan = new MonthlyPlan();
-                    newPlan.setUser(user);
-                    newPlan.setMonth(targetMonth);
-                    newPlan.setYear(targetYear);
-                    newPlan.setIncomeForecast(prevPlan.getIncomeForecast());
-                    return planRepository.save(newPlan);
-                });
+        MonthlyPlan targetPlan = planRepository.getOrCreate(user.getId(), targetMonth, targetYear, prevPlan.getIncomeForecast());
+
+        // Não existe vínculo de origem nos itens. Não mesclar por nome ou apagar itens do destino.
+        if (itemRepository.existsByPlanIdAndCardIsNull(targetPlan.getId())) {
+            throw new BusinessRuleException("Este mês já tem itens manuais. Para evitar duplicações, adicione os novos itens individualmente.");
+        }
 
         for (PlanItem item : itemsToCopy) {
-            // 1. PULA FATURA DE CARTÃO
             if (item.getCard() != null) continue;
-
-            String newDescription = item.getDescription();
-            boolean shouldCopy = true;
-
-            // 2. LÓGICA DE PARCELAS
-            Matcher matcher = INSTALLMENT_PATTERN.matcher(item.getDescription());
-            if (matcher.find()) {
-                String nomeBase = matcher.group(1).trim();
-                int parcelaAtual = Integer.parseInt(matcher.group(2)); // 5
-                int totalParcelas = Integer.parseInt(matcher.group(3)); // 18
-
-                if (parcelaAtual < totalParcelas) {
-                    // Incrementa: 5/18 vira 6/18
-                    int novaParcela = parcelaAtual + 1;
-                    // Mantém o formato original
-                    newDescription = String.format("%s %d/%d", nomeBase, novaParcela, totalParcelas);
-                } else {
-                    // Se era 18/18, NÃO copia (encerrou a dívida)
-                    shouldCopy = false;
-                }
+            String description = nextDescription(item.getDescription());
+            if (description == null) continue;
+            if (item.getDueDate() == null) {
+                throw new BusinessRuleException("Há um item sem vencimento no mês anterior. Informe a data antes de copiar.");
             }
 
-            if (shouldCopy) {
-                PlanItem newItem = new PlanItem();
-                newItem.setDescription(newDescription);
-                newItem.setAmount(item.getAmount());
-                newItem.setCategory(item.getCategory());
-                newItem.setStatus(PlanItemStatus.PENDING);
-                newItem.setPlan(targetPlan);
-                newItem.setOrderIndex(item.getOrderIndex());
+            PlanItem copy = new PlanItem();
+            copy.setDescription(description);
+            copy.setAmount(item.getAmount());
+            copy.setCategory(item.getCategory());
+            copy.setStatus(PlanItemStatus.PENDING);
+            copy.setPlan(targetPlan);
+            copy.setOrderIndex(item.getOrderIndex());
+            copy.setDueDate(targetDate.withDayOfMonth(
+                    Math.min(item.getDueDate().getDayOfMonth(), targetDate.lengthOfMonth())));
+            itemRepository.save(copy);
+        }
+    }
 
-                int diaVencimento = item.getDueDate().getDayOfMonth();
-                int ultimoDiaMesAlvo = targetDate.lengthOfMonth();
-                newItem.setDueDate(LocalDate.of(targetYear, targetMonth, Math.min(diaVencimento, ultimoDiaMesAlvo)));
-
-                itemRepository.save(newItem);
+    // Apenas a última parcela válida encerra a cópia. Outros sufixos são texto livre.
+    private static String nextDescription(String description) {
+        Matcher matcher = INSTALLMENT_PATTERN.matcher(description);
+        if (!matcher.matches() || (matcher.group(2) == null) != (matcher.group(5) == null)) return description;
+        try {
+            int current = Integer.parseInt(matcher.group(3));
+            int total = Integer.parseInt(matcher.group(4));
+            if (current < 1 || current > total) return description;
+            if (current == total) return null;
+            String next = matcher.group(1).trim() + " " + (current + 1) + "/" + total;
+            if (next.codePointCount(0, next.length()) > 255) {
+                throw new BusinessRuleException("A próxima parcela ultrapassa 255 caracteres. Abrevie a descrição no mês anterior antes de copiar.");
             }
+            return next;
+        } catch (NumberFormatException outsideIntegerRange) {
+            return description;
         }
     }
 
     @Transactional
     public void updateStatus(UUID id, PlanItemStatus status, User user) {
-        log.info("Atualizando status do item {} para {}", id, status);
-        PlanItem item = itemRepository.findById(id)
+        log.info("Atualizando status do item.");
+        PlanItem item = itemRepository.findOwnedForUpdate(id, user.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Item não encontrado"));
 
-        // Segurança: verifica se o item pertence ao usuário logado
-        if (!item.getPlan().getUser().getId().equals(user.getId())) {
-            throw new ResourceNotFoundException("Item não encontrado");
+        if (item.getCard() != null && (status == PlanItemStatus.PAID || item.getStatus() == PlanItemStatus.PAID)) {
+            throw new BusinessRuleException("O pagamento da fatura é gerenciado pela tela de Cartões.");
         }
 
         item.setStatus(status);
@@ -207,14 +200,8 @@ public class PlanningService {
 
     @Transactional
     public void updateIncomeForecast(User user, UpdateIncomeDTO dto) {
-        MonthlyPlan plan = planRepository.findByUserIdAndMonthAndYear(user.getId(), dto.month(), dto.year())
-                .orElseGet(() -> {
-                    MonthlyPlan newPlan = new MonthlyPlan();
-                    newPlan.setUser(user);
-                    newPlan.setMonth(dto.month());
-                    newPlan.setYear(dto.year());
-                    return planRepository.save(newPlan);
-                });
+        lockPlan(user, dto.month(), dto.year());
+        MonthlyPlan plan = planRepository.getOrCreate(user.getId(), dto.month(), dto.year(), dto.income());
 
         plan.setIncomeForecast(dto.income());
         planRepository.save(plan);

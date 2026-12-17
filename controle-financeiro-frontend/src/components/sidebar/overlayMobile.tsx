@@ -13,7 +13,8 @@ export function OverlayMobile({ onClose }: OverlayMobileProps) {
   return (
     <button
       type="button"
-      aria-label="Fechar menu de navegação"
+      aria-hidden="true"
+      tabIndex={-1}
       className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 xl:hidden transition-opacity cursor-pointer"
       {...handlers}
       onClick={onClose}

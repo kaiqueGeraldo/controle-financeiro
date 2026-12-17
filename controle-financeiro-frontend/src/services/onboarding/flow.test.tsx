@@ -7,7 +7,7 @@ import { parseInterview } from "./input";
 import type { OnboardingClient } from "./client";
 import type { Prepared, Receipt, Session } from "./model";
 
-const fixture = JSON.parse(readFileSync("../tasks/evidencias/CF-028/examples.json", "utf8"));
+const fixture = JSON.parse(readFileSync("tests/fixtures/onboarding/examples.json", "utf8"));
 const saved: Session = fixture.saveResponse.data;
 const prepared: Prepared = fixture.prepareResponse.data;
 const receipt: Receipt = fixture.completeResponse.data;

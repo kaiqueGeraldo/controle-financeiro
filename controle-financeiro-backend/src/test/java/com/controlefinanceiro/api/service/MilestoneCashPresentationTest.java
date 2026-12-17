@@ -46,7 +46,7 @@ class MilestoneCashPresentationTest extends PostgresIntegrationTest {
         assertThat(ledger.getCashSummary(u,9,2026,null,a).observed().exits()).isZero();
         assertThat(ledger.listAllFiltered(user(),9,2026,null,null,PageRequest.of(0,20))).isEmpty();
         try(var book=new XSSFWorkbook(new ByteArrayInputStream(ledger.exportToExcel(u,9,2026,null,a)))){
-            var sheet=book.getSheetAt(0);boolean sawIncome=false,sawFee=false;
+            var sheet=book.getSheet("Dados completos");boolean sawIncome=false,sawFee=false;
             for(int n=8;n<=sheet.getLastRowNum();n++){
                 var row=sheet.getRow(n);var origin=row.getCell(8).getStringCellValue();
                 if(origin.equals("INVESTMENT_DIVIDEND")){sawIncome=true;assertThat(row.getCell(6).getNumericCellValue()).isEqualTo(10);assertThat(row.getCell(9).getNumericCellValue()).isEqualTo(10);assertThat(row.getCell(11).getNumericCellValue()).isEqualTo(9);assertThat(row.getCell(12).getNumericCellValue()).isEqualTo(9);}
