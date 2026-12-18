@@ -1,12 +1,16 @@
+import { Modal } from "@/components/ui/modal";
 import { Category, PlanItem, UpdatePlanItemDTO } from "@/types";
+import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { ApiError } from "@/services/api";
 import { formatCurrency } from "@/utils/format";
 import { formatCalendarDate } from "@/utils/date";
+import { DialogLayer, dialogPanel } from "@/components/ui/dialogMotion";
 import { AnimatePresence, motion } from "framer-motion";
 import { Calendar, Loader2, Save, Tag, Trash2, X } from "lucide-react";
 import React, { useEffect, useRef, useState } from "react";
 
 interface PlanningDetailsProps {
+  privacyMode?: boolean;
   isOpen: boolean;
   onClose: () => void;
   item: PlanItem | undefined;
@@ -16,6 +20,7 @@ interface PlanningDetailsProps {
 }
 
 export function PlanningDetails({
+  privacyMode,
   isOpen,
   onClose,
   item,
@@ -27,8 +32,27 @@ export function PlanningDetails({
   const [isSaving, setIsSaving] = useState(false);
   const [formData, setFormData] = useState({ description: "", amount: "", dueDate: "", categoryId: "" });
   const [error, setError] = useState<string | null>(null);
+  const dueHintId = React.useId();
   const submitting = useRef(false);
   const editingIdentity = useRef<string | null>(null);
+
+  const editButton = useRef<HTMLButtonElement>(null);
+  const closeDetails = () => {
+    if (submitting.current) return;
+    if (isEditing) {
+      setIsEditing(false);
+      setError(null);
+      return;
+    }
+    onClose();
+  };
+  const dialogRef = useDialogFocus<HTMLFormElement>(!privacyMode && isOpen && !!item, closeDetails);
+
+  const wasEditing = useRef(false);
+  useEffect(() => {
+    if (wasEditing.current && !isEditing && isOpen) editButton.current?.focus();
+    wasEditing.current = isEditing;
+  }, [isEditing, isOpen]);
 
   const isInvoice = item && !!item.cardId;
 
@@ -66,6 +90,11 @@ export function PlanningDetails({
     }
   };
 
+  if (privacyMode) {
+    return <Modal isOpen={isOpen} onClose={onClose} title="Modo privado">
+      <p>Desative a privacidade para continuar.</p>
+    </Modal>;
+  }
   const categoryDisplay =
     item?.categoryName ||
     "Geral";
@@ -78,19 +107,21 @@ export function PlanningDetails({
   return (
     <AnimatePresence>
       {isOpen && item && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <DialogLayer className="fixed inset-0 z-50 flex items-center justify-center p-4">
           {/* BACKDROP COM FADE */}
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={onClose}
-            className="absolute inset-0 bg-bg-base/80 backdrop-blur-sm cursor-pointer"
+          <div
+            onClick={closeDetails}
+            className="absolute inset-0 bg-bg-base/80 cursor-pointer"
           />
 
           {/* CARD EXPANDIDO */}
           <motion.form
-            layoutId={`plan-card-${item.id}`}
+            variants={dialogPanel}
+            ref={dialogRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Detalhes de ${item.description}`}
             onSubmit={handleSave}
             className="w-full max-w-lg bg-bg-surface border border-border-divider rounded-3xl overflow-hidden shadow-2xl relative z-10 flex flex-col max-h-[90vh]"
           >
@@ -98,7 +129,10 @@ export function PlanningDetails({
             <div className="p-6 border-b border-border-divider relative bg-bg-surface">
               <button
                 type="button"
-                onClick={onClose}
+                data-dialog-close
+                aria-label={isEditing ? "Cancelar edição" : "Fechar detalhes"}
+                aria-disabled={isSaving}
+                onClick={closeDetails}
                 className="absolute top-4 right-4 p-2 bg-black/20 hover:bg-black/40 rounded-full text-text-main transition cursor-pointer z-20"
               >
                 <X size={20} />
@@ -106,12 +140,11 @@ export function PlanningDetails({
 
               <div className="flex gap-5">
                 {/* ÍCONE EXPANDIDO */}
-                <motion.div
-                  layoutId={`plan-icon-${item.id}`}
+                <div
                   className="w-16 h-16 rounded-2xl flex items-center justify-center shrink-0 bg-bg-surface-hover text-text-muted"
                 >
                   <Calendar size={32} />
-                </motion.div>
+                </div>
 
                 <div className="flex-1 pt-1">
                   <p className="text-text-muted text-xs uppercase font-bold tracking-wider mb-1">
@@ -134,12 +167,11 @@ export function PlanningDetails({
                     />
                   ) : (
                     /* TÍTULO EXPANDIDO */
-                    <motion.h3
-                      layoutId={`plan-title-${item.id}`}
+                    <h3
                       className="text-2xl font-bold text-text-main leading-tight"
                     >
                       {item.description}
-                    </motion.h3>
+                    </h3>
                   )}
 
                   {isInvoice && (
@@ -177,47 +209,50 @@ export function PlanningDetails({
                   </div>
                 ) : (
                   /* VALOR EXPANDIDO */
-                  <motion.p
-                    layoutId={`plan-amount-${item.id}`}
+                  <p
                     className="text-4xl font-bold text-text-main"
                   >
                     {formatCurrency(Number(item.amount))}
-                  </motion.p>
+                  </p>
                 )}
               </div>
             </div>
 
             {/* Conteúdo do Corpo (Fade In) */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ delay: 0.1 }}
+            <div
               className="p-6 space-y-4 overflow-y-auto custom-scroll flex-1 bg-bg-base/50"
             >
               {/* Data de Vencimento */}
-              <div className="flex items-center justify-between p-3 bg-bg-surface rounded-xl border border-border-divider transition-colors hover:border-border-divider">
-                <div className="flex items-center gap-3 text-text-muted">
-                  <Calendar size={18} />
-                  <span className="text-sm font-medium">Vencimento</span>
+              <div className="rounded-xl border border-border-divider bg-bg-surface p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-3 text-text-muted">
+                    <Calendar size={18} />
+                    <span className="text-sm font-medium">Vencimento</span>
+                  </div>
+                  {isEditing ? (
+                    <input
+                      aria-label="Vencimento"
+                      aria-describedby={dueHintId}
+                      type="date"
+                      min={firstDay}
+                      max={lastDay}
+                      value={formData.dueDate}
+                      onChange={(e) =>
+                        setFormData({ ...formData, dueDate: e.target.value })
+                      }
+                      className="bg-bg-base border border-border-divider text-text-main rounded px-2 py-1 text-sm scheme-dark cursor-pointer"
+                      required
+                    />
+                  ) : (
+                    <span className="text-text-main font-bold text-sm">
+                      {formatCalendarDate(item.dueDate)}
+                    </span>
+                  )}
                 </div>
-                {isEditing ? (
-                  <input
-                    aria-label="Vencimento"
-                    type="date"
-                    min={firstDay}
-                    max={lastDay}
-                    value={formData.dueDate}
-                    onChange={(e) =>
-                      setFormData({ ...formData, dueDate: e.target.value })
-                    }
-                    className="bg-bg-base border border-border-divider text-text-main rounded px-2 py-1 text-sm scheme-dark cursor-pointer"
-                    required
-                  />
-                ) : (
-                  <span className="text-text-main font-bold text-sm">
-                    {formatCalendarDate(item.dueDate)}
-                  </span>
+                {isEditing && (
+                  <p id={dueHintId} className="mt-2 text-xs leading-relaxed text-text-muted">
+                    O vencimento deve permanecer no mês deste planejamento.
+                  </p>
                 )}
               </div>
 
@@ -249,23 +284,24 @@ export function PlanningDetails({
                   </span>
                 )}
               </div>
-            </motion.div>
+            </div>
 
             {/* Footer Actions */}
-            {isEditing && <p className="px-6 text-xs text-text-muted">O vencimento deve permanecer no mês deste planejamento.</p>}
             {error && <p role="alert" className="px-6 py-2 text-sm text-rose-500">{error}</p>}
             <div className="p-6 border-t border-border-divider bg-bg-surface grid grid-cols-2 gap-4">
               {isEditing ? (
                 <>
                   <button
                     type="button"
-                    onClick={() => setIsEditing(false)}
+                    disabled={isSaving}
+                    onClick={closeDetails}
                     className="py-3 rounded-xl font-bold text-text-muted hover:bg-zinc-200 transition cursor-pointer"
                   >
                     Cancelar
                   </button>
                   <button
                     type="submit"
+                    aria-label={isSaving ? "Salvando" : "Salvar"}
                     disabled={isSaving}
                     className="py-3 rounded-xl font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-emerald-900/20 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
@@ -294,6 +330,7 @@ export function PlanningDetails({
                         <Trash2 size={18} /> Excluir
                       </button>
                       <button
+                        ref={editButton}
                         type="button"
                         onClick={() => {
                           setFormData({ description: item.description, amount: String(item.amount), dueDate: item.dueDate, categoryId: item.categoryId ?? "" });
@@ -310,7 +347,7 @@ export function PlanningDetails({
               )}
             </div>
           </motion.form>
-        </div>
+        </DialogLayer>
       )}
     </AnimatePresence>
   );

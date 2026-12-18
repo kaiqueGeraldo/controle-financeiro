@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {sequence,requireCounts,junitCounts,requireReportedClasses,requireBackendReports,freshOutput,mavenInvocation,componentSummary,financialEvidence} from './ci.mjs';
+import {requireGate,sequence,requireCounts,junitCounts,requireReportedClasses,requireBackendReports,freshOutput,mavenInvocation,componentSummary,financialEvidence,financialTitles,requireFinancialJourneys} from './ci.mjs';
 import {snapshot,sourceFor} from './source.mjs';
 
 test('a failed required gate prevents E2E and packaging',async()=>{
@@ -174,4 +174,43 @@ test('directed SAN-E2 selection stays explicit and cannot become official accept
  assert.doesNotMatch('review-sao-paulo milestone-remediation.integrated.spec.ts outro cenário',new RegExp(sanE2DiagnosticGrep));
  assert.equal(input.selected.length,3);assert.throws(()=>directedBrowserSelection(input,'all'));
  assert.equal(evaluateRequired(JSON.stringify({'windows-native':{result:'success'},linux:{result:'success'},expanded:{result:'success'}}),'workflow_dispatch','diagnostic').approved,false);
+});
+
+for(const suite of ['smoke','expanded']){
+  test('financial journey identities and first-attempt successes are mandatory in '+suite,()=>{
+    const ids=suite==='expanded'?['A','B','C','E','E2','F','G','H','K','L','T0','T1','T2']:['A','B','G','H','K','L'];
+    const cases=ids.map(id=>({project:'',file:'journeys.spec.ts',titles:[...financialTitles[id]],
+      expectedStatus:'passed',status:'expected',results:[{status:'passed',retry:0}]}));
+    const front=path.resolve('controle-financeiro-frontend'),root=path.join(front,'tests','cf032');
+    const check=items=>requireFinancialJourneys(items,suite,root,front);
+    check(cases.map(item=>({...item,file:'../../tests/cf032/journeys.spec.ts'})));
+    check([...cases].reverse());
+    for(const id of ids){
+      const rest=cases.filter((_,index)=>ids[index]!==id);
+      assert.throws(()=>check(rest),/Missing mandatory/);
+      assert.throws(()=>check([...rest,rest[0]]),/duplicate/);
+    }
+    for(const change of [{file:'playwright.config.ts'},{project:'other'},{titles:['A another test']},
+      {titles:cases.at(-1).titles.slice(-1).concat('other')},{expectedStatus:'failed'},{status:'skipped'},
+      {results:[{status:'passed',retry:1}]},{results:[{status:'failed',retry:0}]},{results:[]}]){
+      assert.throws(()=>check([...cases.slice(0,-1),{...cases.at(-1),...change}]),/financial journey/i);
+    }
+    assert.throws(()=>check([...cases,cases[0]]),/duplicate/);
+    assert.throws(()=>requireFinancialJourneys(cases,'unknown'),/Unknown/);
+  });
+}
+
+test('staged packaging requires backend and financial receipts for the chosen suite',()=>{
+  const receipt={source:'current',status:'passed'};
+  for(const suite of ['smoke','expanded']){
+    requireGate(receipt,'frontend','current',suite);
+    for(const name of ['backend','e2e']){
+      const ok={...receipt,suite};
+      requireGate(ok,name,'current',suite);
+      for(const invalid of [receipt,{...ok,suite:suite==='expanded'?'smoke':'expanded'},
+        {...ok,status:'failed'},{...ok,source:'other'}]){
+        assert.throws(()=>requireGate(invalid,name,'current',suite),/Missing current/);
+      }
+    }
+  }
 });

@@ -37,7 +37,7 @@ public class AccountService {
     @Transactional
     public AccountResponseDTO create(CreateAccountDTO data, User user) {
         inventoryGuard.writer(user.getId());
-        log.info("Criando nova conta para o usuário {}", user.getId());
+        log.info("Criando conta.");
 
         Account newAccount = new Account();
         newAccount.setName(data.name());
@@ -93,7 +93,7 @@ public class AccountService {
 
     public Account findById(UUID id) {
         return repository.findById(id).orElseThrow(() -> {
-            log.warn("Busca por conta inexistente: ID {}", id);
+            log.warn("Conta não encontrada.");
             return new ResourceNotFoundException("Conta não encontrada");
         });
     }
@@ -101,11 +101,11 @@ public class AccountService {
     @Transactional
     public AccountResponseDTO update(UUID id, UpdateAccountDTO data, User user) {
         inventoryGuard.writer(user.getId());
-        log.info("Atualizando dados da conta ID {}", id);
+        log.info("Atualizando conta.");
         Account account = findById(id);
 
         if (!account.getUser().getId().equals(user.getId())) {
-            log.error("Acesso negado: Usuário {} tentou alterar conta {}", user.getId(), id);
+            log.error("Acesso negado ao alterar conta.");
             throw new ResourceNotFoundException("Conta não encontrada");
         }
 
@@ -119,24 +119,25 @@ public class AccountService {
 
     @Transactional
     public void delete(UUID id, User user) {
-        inventoryGuard.writer(user.getId());
-        log.info("Solicitação de exclusão (arquivamento) da conta ID {}", id);
-        Account account = repository.findOwnedForAllocation(id, user.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("Conta não encontrada"));
-
-        if (!account.getUser().getId().equals(user.getId())) {
-            log.error("Acesso negado no arquivamento: Usuário {} -> Conta {}", user.getId(), id);
-            throw new ResourceNotFoundException("Conta não encontrada");
-        }
-
+        Account account = lockOwnedAccount(id, user);
         if (account.isArchived()) {
             throw new BusinessRuleException("Esta conta já se encontra arquivada.");
         }
-
         account.setArchived(true);
-        repository.save(account);
+    }
 
-        log.info("Conta arquivada com sucesso. Histórico preservado.");
+    @Transactional
+    public void setArchived(UUID id, boolean archived, User user) {
+        Account account = lockOwnedAccount(id, user);
+        if (account.isArchived() != archived) {
+            account.setArchived(archived);
+        }
+    }
+
+    private Account lockOwnedAccount(UUID id, User user) {
+        inventoryGuard.writer(user.getId());
+        return repository.findOwnedForAllocation(id, user.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Conta não encontrada"));
     }
 
     @Transactional

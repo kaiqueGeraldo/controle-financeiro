@@ -1,4 +1,3 @@
-import { ReportingCoverageNotice } from "@/components/ui/reportingCoverage";
 import { useDashboard } from "@/hooks/useDashboard";
 import { useUser } from "@/hooks/useUser";
 import { formatCurrency } from "@/utils/format";
@@ -22,7 +21,7 @@ export function WealthChart() {
     <div className="lg:col-span-2 bg-bg-surface border border-border-divider rounded-2xl p-6 shadow-sm min-h-87.5 flex flex-col transition-colors">
       <div className="flex flex-wrap justify-between items-center mb-6 gap-4">
         <h3 className="text-lg font-bold text-text-main flex items-center gap-2">
-          Fluxo de caixa acumulado no período
+          Fluxo de caixa registrado
         </h3>
         
         <div className="flex bg-bg-base p-1 rounded-xl border border-border-divider transition-colors shrink-0">
@@ -39,7 +38,6 @@ export function WealthChart() {
           ))}
         </div>
       </div>
-      <p className="text-xs text-text-muted">Movimentos de contas desde o início do intervalo; abertura e posição patrimonial não incluídas.</p>
 
       <div className="w-full h-62.5 md:h-75 mt-2 relative">
         {chartError ? (
@@ -53,8 +51,8 @@ export function WealthChart() {
           </div>
         ) : null}
 
-        {chartData.length>0 && chartData.every(p=>p.valor===null) ? <ReportingCoverageNotice coverage={chartData.at(-1)?.coverage} observed={{"Fluxo registrado":chartData.at(-1)?.observedValue}}/> : <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={chartData}>
+        <ResponsiveContainer width="100%" height="100%">
+          <AreaChart data={chartData.map(point => ({ ...point, valor: point.valor ?? (point.observedValue == null ? null : Number(point.observedValue)) }))}>
             <defs>
               <linearGradient id="colorValor" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="5%" stopColor="#10b981" stopOpacity={0.3} />
@@ -83,7 +81,7 @@ export function WealthChart() {
             
             <Area type="monotone" dataKey="valor" stroke="#10b981" strokeWidth={3} fillOpacity={1} fill="url(#colorValor)" />
           </AreaChart>
-        </ResponsiveContainer>}
+        </ResponsiveContainer>
       </div>
     </div>
   );

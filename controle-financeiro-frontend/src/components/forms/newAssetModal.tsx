@@ -15,7 +15,7 @@ import {
   TrendingUp,
   Wallet,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 interface NewAssetModalProps {
   isOpen: boolean;
@@ -45,6 +45,7 @@ export function NewAssetModal({
   onClose,
   onSuccess,
 }: NewAssetModalProps) {
+  const formId = useId();
   const { goals } = useGoalsContext();
   const { investments } = useInvestmentsContext();
   const [isLoading, setIsLoading] = useState(false);
@@ -105,6 +106,7 @@ export function NewAssetModal({
               <button
                 key={item.value}
                 type="button"
+                aria-pressed={formData.type === item.value}
                 onClick={() => setFormData({ ...formData, type: item.value })}
                 className={`
                             flex items-center gap-2 p-3 rounded-xl border text-sm font-medium transition-all
@@ -125,10 +127,11 @@ export function NewAssetModal({
         {/* TICKER E NOME */}
         <div className="grid grid-cols-3 gap-3">
           <div className="col-span-1">
-            <label className="text-xs text-text-muted font-bold uppercase ml-1">
+            <label htmlFor={`${formId}-ticker`} className="text-xs text-text-muted font-bold uppercase ml-1">
               Código
             </label>
             <input
+              id={`${formId}-ticker`}
               required
               placeholder={formData.type === "FIXED_INCOME" ? "CDB" : "WEGE3"}
               value={formData.ticker}
@@ -143,10 +146,11 @@ export function NewAssetModal({
             />
           </div>
           <div className="col-span-2">
-            <label className="text-xs text-text-muted font-bold uppercase ml-1">
+            <label htmlFor={`${formId}-name`} className="text-xs text-text-muted font-bold uppercase ml-1">
               Nome do Ativo
             </label>
             <input
+              id={`${formId}-name`}
               required
               placeholder={
                 formData.type === "FIXED_INCOME"
@@ -164,12 +168,13 @@ export function NewAssetModal({
 
         {/* VINCULAR META */}
         <div>
-          <label className="text-xs text-text-muted font-bold uppercase ml-1">
+          <label htmlFor={`${formId}-goalId`} className="text-xs text-text-muted font-bold uppercase ml-1">
             Vincular à Meta (Opcional)
           </label>
           <div className="relative mt-1">
             <Target className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-text-muted" />
             <select
+              id={`${formId}-goalId`}
               value={formData.goalId}
               onChange={(e) =>
                 setFormData({ ...formData, goalId: e.target.value })

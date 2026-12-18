@@ -1,3 +1,4 @@
+import { goalProgress, reserveLabel } from "@/utils/goalProgress";
 import { ConfirmationModal } from "@/components/modals/confirmModal";
 import { PrivacyBlur } from "@/components/ui/privacyBlur";
 import { useGoalsContext } from "@/contexts/goalsContext";
@@ -10,6 +11,7 @@ import { goalService, type GoalAllocation } from "@/services/goalService";
 import { goalHistoryTimeLabel } from "@/services/temporal";
 import { Account, Goal, GoalHistory, GoalItem } from "@/types";
 import { formatCurrency } from "@/utils/format";
+import { DialogLayer, dialogPanel } from "@/components/ui/dialogMotion";
 import { AnimatePresence, motion, Reorder } from "framer-motion";
 import {
   ArrowUpCircle,
@@ -18,7 +20,6 @@ import {
   Circle,
   GripVertical,
   History,
-  Landmark,
   ListTodo,
   Loader2,
   Pencil,
@@ -101,7 +102,7 @@ export function GoalDetails({
   const handleClose = () => {
     if (isSavingEdit || isSavingItem) return;
     if (isEditing && goal) {
-      setEditForm({ title: goal.title, targetValue: goal.targetValue.toString(), deadline: goal.deadline });
+      setEditForm({ title: goal.title, targetValue: goal.targetValue?.toString() ?? "", deadline: goal.deadline });
       setIsEditing(false);
     } else if (isAddingItem) {
       setNewItemForm({ name: "", suggestedModel: "", estimatedPrice: "" });
@@ -134,7 +135,7 @@ export function GoalDetails({
     if (goal) {
       setEditForm({
         title: goal.title,
-        targetValue: goal.targetValue.toString(),
+        targetValue: goal.targetValue?.toString() ?? "",
         deadline: goal.deadline,
       });
       setActiveTab(goal.useChecklist ? "CHECKLIST" : "HISTORY");
@@ -166,7 +167,7 @@ export function GoalDetails({
     try {
       await goalService.update(goal.id, {
         title: editForm.title,
-        targetValue: Number(editForm.targetValue),
+        ...(goal.useChecklist ? {} : { targetValue: Number(editForm.targetValue) }),
         deadline: editForm.deadline,
       });
       refreshGoals();
@@ -251,10 +252,10 @@ export function GoalDetails({
   const isLinkedToHabit = goal
     ? habits.some((h) => h.goalId === goal.id)
     : false;
-  const availableGoalBalance = goal?.currentValue ?? 0;
+  const progress = goal && goalProgress(goal);
 
   const pendingItems = orderedItems.filter((i) => i.status === "PENDING");
-  const purchasedItems = orderedItems.filter((i) => i.status === "PURCHASED");
+  const purchasedItems = (goal?.items ?? []).filter((i) => i.status === "PURCHASED");
   const isCreditCardSelected = selectedPaymentMethod.startsWith("CARD_");
 
   const isLocked = isLinkedToInvestment || isLinkedToHabit;
@@ -267,28 +268,25 @@ export function GoalDetails({
   return (
     <AnimatePresence>
       {isOpen && goal && (
-        <div
+        <DialogLayer
           key="goal-modal-wrapper"
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
         >
-          <motion.div
+          <div
             key="backdrop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
             onClick={handleClose}
-            className="absolute inset-0 bg-bg-base/90 backdrop-blur-md cursor-pointer"
+            className="absolute inset-0 bg-bg-base/90 cursor-pointer"
           />
 
           <motion.div
+            variants={dialogPanel}
             key={`goals-card-container-${goal.id}`}
             ref={dialogRef}
             role="dialog"
             aria-modal="true"
             aria-label={`Detalhes da meta ${goal.title}`}
             tabIndex={-1}
-            layoutId={`goals-card-container-${goal.id}`}
-            className="w-full max-w-lg bg-bg-surface border border-border-divider rounded-3xl overflow-hidden shadow-2xl relative max-h-[90vh] flex flex-col pointer-events-auto z-10"
+            className="w-full max-w-lg bg-bg-surface border border-border-divider rounded-3xl overflow-y-auto overscroll-contain custom-scroll shadow-2xl relative max-h-[90dvh] pointer-events-auto z-10"
           >
             <button
               onClick={handleClose}
@@ -301,32 +299,33 @@ export function GoalDetails({
             </button>
 
             {/* HEADER DA META */}
-            <div className="p-8 pb-6 border-b border-border-divider bg-bg-surface z-10 shrink-0">
-              <div className="flex gap-5 mb-6">
-                <motion.div
-                  layoutId={`goals-icon-${goal.id}`}
-                  className={`w-16 h-16 rounded-2xl flex items-center justify-center ${getGoalColorClass(goal.color).split(" ")[0]} ${getGoalColorClass(goal.color).split(" ")[1]}`}
+            <div className="p-5 sm:p-8 sm:pb-6 border-b border-border-divider bg-bg-surface [overflow-wrap:anywhere]">
+              <div className="flex gap-3 sm:gap-5 mb-6">
+                <div
+                  className={`w-11 h-11 sm:w-16 sm:h-16 shrink-0 rounded-2xl flex items-center justify-center ${getGoalColorClass(goal.color).split(" ")[0]} ${getGoalColorClass(goal.color).split(" ")[1]}`}
                 >
                   {React.cloneElement(
                     getGoalIcon(goal.icon) as React.ReactElement<{size?: number}>,
                     { size: 32 },
                   )}
-                </motion.div>
-                <div className="flex-1">
-                  <p className="text-text-muted text-xs uppercase tracking-wider font-bold mb-1">
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-text-muted text-xs uppercase tracking-wider font-bold mb-1 min-h-9 pr-10">
                     {goal.category || "Geral"}
                   </p>
                   {isEditing ? (
                     <form onSubmit={handleSaveEdit} className="space-y-2">
                       <input
+                        aria-label="Título da meta"
                         value={editForm.title}
                         onChange={(e) =>
                           setEditForm({ ...editForm, title: e.target.value })
                         }
                         className="bg-bg-base border border-border-divider text-text-main font-bold rounded-lg px-2 py-1 w-full outline-none focus:border-emerald-500"
                       />
-                      <div className="flex gap-2">
-                        <input
+                      <div className="flex flex-wrap gap-2">
+                        {!goal.useChecklist && <input
+                          aria-label="Objetivo final"
                           type="number"
                           step="0.01"
                           value={editForm.targetValue}
@@ -338,8 +337,9 @@ export function GoalDetails({
                             })
                           }
                           className="bg-bg-base border border-border-divider text-text-main text-sm rounded-lg px-2 py-1 w-24 outline-none focus:border-emerald-500"
-                        />
+                        />}
                         <input
+                          aria-label="Data limite"
                           type="date"
                           value={editForm.deadline}
                           onChange={(e) =>
@@ -367,13 +367,12 @@ export function GoalDetails({
                     </form>
                   ) : (
                     <>
-                      <div className="flex items-center justify-between">
-                        <motion.h3
-                          layoutId={`goals-title-${goal.id}`}
-                          className="text-2xl font-bold text-text-main leading-tight pr-2"
+                      <div className="flex items-start justify-between">
+                        <h3
+                          className="min-w-0 text-xl sm:text-2xl font-bold text-text-main leading-tight pr-2"
                         >
                           {goal.title}
-                        </motion.h3>
+                        </h3>
                         <button
                           onClick={() => setIsEditing(true)}
                           aria-label="Editar meta"
@@ -382,16 +381,16 @@ export function GoalDetails({
                           <Pencil size={14} />
                         </button>
                       </div>
-                      <div className="flex items-center gap-2 mt-2">
+                      <div className="flex flex-wrap items-center gap-2 mt-2">
                         <StatusBadge goal={goal} />
-                        <PrivacyBlur className="text-text-muted text-xs">
+                        {!goal.useChecklist && <PrivacyBlur className="text-text-muted text-xs">
                           Alvo:{" "}
-                          {formatarValorMeta(
+                          {Number.isFinite(goal.targetValue) ? formatarValorMeta(
                             goal.targetValue,
                             goal.type,
                             goal.unit,
-                          )}
-                        </PrivacyBlur>
+                          ) : "indisponível"}
+                        </PrivacyBlur>}
                       </div>
                     </>
                   )}
@@ -399,35 +398,26 @@ export function GoalDetails({
               </div>
 
               <div className="mb-4">
-                <div className="flex justify-between items-end mb-2">
-                  <p className="text-text-muted text-sm">Progresso Atual</p>
-                  <PrivacyBlur className="text-3xl font-bold text-text-main">
-                    {formatarValorMeta(goal.currentValue, goal.type, goal.unit)}
+                <div className="flex flex-wrap gap-2 justify-between items-end mb-2">
+                  <p className="text-text-muted text-sm">{goal.useChecklist ? "Compras" : "Progresso Atual"}</p>
+                  <PrivacyBlur className={goal.useChecklist ? "text-sm font-bold" : "text-3xl font-bold text-text-main"}>
+                    {progress?.label ?? formatarValorMeta(goal.currentValue, goal.type, goal.unit)}
                   </PrivacyBlur>
                 </div>
-                <ProgressBar
-                  layoutId={`goals-progress-${goal.id}`}
-                  atual={goal.currentValue}
-                  total={goal.targetValue}
+                {progress?.known && <ProgressBar
+                  atual={progress?.current ?? 0}
+                  total={progress?.total ?? 0}
                   gradiente={getGoalColorClass(goal.color)}
-                />
+                />}
 
-                {/* DISPLAY DE SALDO LIVRE E RASTREIO */}
                 {goal.useChecklist && (
-                  <div className="flex justify-between items-center mt-3 p-3 bg-bg-base rounded-xl border border-border-divider">
-                    <div className="flex items-center gap-2 text-text-muted">
-                      <Landmark size={16} />
-                      <span className="text-xs font-medium">
-                        Destinado nas fontes:
-                      </span>
-                    </div>
-                    <PrivacyBlur className="text-emerald-400 font-bold">
-                      {formatCurrency(availableGoalBalance)}
-                    </PrivacyBlur>
-                  </div>
+                  <PrivacyBlur className="mt-3 text-sm text-text-muted">
+                    {`${reserveLabel(goal)} · Orçamento: ${Number.isFinite(goal.targetValue) ? formatCurrency(goal.targetValue) : "indisponível"}`}
+                  </PrivacyBlur>
                 )}
               </div>
 
+              {goal.type === "MONETARY" && <p className="text-xs text-text-muted">Reservas continuam no saldo da conta. Elas reduzem o disponível para gastar; o saldo só diminui quando o dinheiro sai.</p>}
               {allocationError && <p role="alert">Não foi possível carregar as destinações. Feche e abra o detalhe para tentar novamente.</p>}
               {allocations.some(a => a.sourceDeficit !== null && a.sourceDeficit > 0) && <p role="status">Há destinação sem cobertura suficiente na fonte.</p>}
               {/* TABS SÓ APARECEM SE A META USAR CHECKLIST */}
@@ -450,7 +440,7 @@ export function GoalDetails({
             </div>
 
             {/* CONTEÚDO TABS */}
-            <div className="bg-bg-base flex-1 overflow-y-auto custom-scroll relative">
+            <div className="bg-bg-base relative">
               {/* CHECKLIST */}
               {activeTab === "CHECKLIST" && goal.useChecklist && (
                 <div className="p-6 space-y-4">
@@ -736,12 +726,12 @@ export function GoalDetails({
                           </div>
                           <div className="text-right shrink-0 flex items-center gap-3">
                             <div>
-                              <PrivacyBlur className="text-sm font-bold text-text-muted">
-                                {formatCurrency(item.paidPrice || 0)}
+                              <PrivacyBlur className="max-w-24 text-sm font-bold text-text-muted">
+                                {item.paidPrice == null ? "Preço pago indisponível" : formatCurrency(item.paidPrice)}
                               </PrivacyBlur>
-                              {item.paidPrice !== item.estimatedPrice && (
+                              {item.paidPrice != null && item.paidPrice !== item.estimatedPrice && (
                                 <p
-                                  className={`text-[9px] font-medium ${item.paidPrice! > item.estimatedPrice ? "text-rose-500" : "text-blue-400"}`}
+                                  className={`text-[9px] font-medium ${item.paidPrice > item.estimatedPrice ? "text-rose-500" : "text-blue-400"}`}
                                 >
                                   Est: {formatCurrency(item.estimatedPrice)}
                                 </p>
@@ -924,7 +914,7 @@ export function GoalDetails({
               />
             </div>
           )}
-        </div>
+        </DialogLayer>
       )}
     </AnimatePresence>
   );

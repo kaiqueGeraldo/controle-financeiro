@@ -1,14 +1,20 @@
+import { investmentPosition } from "@/utils/investmentPosition";
 import { normalizeInvestmentHistory } from "@/services/temporal";
 import { Investment, InvestTransaction } from "@/types";
 import { formatCurrency } from "@/utils/format";
 import { investmentLabel } from "@/utils/investmentLabel";
 import { formatCalendarDate } from "@/utils/date";
+import { DialogLayer, dialogPanel } from "@/components/ui/dialogMotion";
 import { AnimatePresence, motion } from "framer-motion";
 import { History, Loader2, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import React from "react";
 import { BadgeTipo, getAssetColor, getAssetIcon } from "./investmentItem";
 import {InvestmentCorrections} from "./investmentCorrections";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
+
+const unitPrice = new Intl.NumberFormat("pt-BR", {
+  style: "currency", currency: "BRL", minimumFractionDigits: 2, maximumFractionDigits: 8,
+});
 
 interface InvestmentDetailsProps {
   isOpen: boolean;
@@ -32,36 +38,30 @@ export function InvestmentDetails({
   onDeleteHistory,
 }: InvestmentDetailsProps) {
   const dialogRef = useDialogFocus(isOpen && !!asset, onClose);
-  if (!asset) return null;
+  if (!asset) return <AnimatePresence />;
 
-  const saldoAtual = asset.valuationAmount ?? null;
-  const custoTotal = asset.totalCost ?? null;
-  const variacao = custoTotal !== null && saldoAtual !== null ? saldoAtual - custoTotal : null;
-  const variacaoPerc = custoTotal !== null && custoTotal > 0 && variacao !== null ? (variacao / custoTotal) * 100 : null;
+  const { value: saldoAtual, cost: custoTotal, change: variacao, percentage: variacaoPerc } = investmentPosition(asset);
   const isPositivo = variacao !== null && variacao >= 0;
 
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <DialogLayer className="fixed inset-0 z-50 flex items-center justify-center p-4">
           {/* Backdrop (Fade) */}
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+          <div
             onClick={onClose}
-            className="absolute inset-0 bg-bg-base/80 backdrop-blur-sm cursor-pointer"
+            className="absolute inset-0 bg-bg-base/80 cursor-pointer"
           />
 
-          {/* Card Modal (Shared Element) */}
+          {/* Detalhes */}
           <motion.div
-            layoutId={`card-ativo-${asset.id}`}
+            variants={dialogPanel}
             ref={dialogRef}
             role="dialog"
             aria-modal="true"
             aria-label={`Detalhes do investimento ${investmentLabel(asset)}`}
             tabIndex={-1}
-            className="w-full max-w-lg bg-bg-surface border border-border-divider rounded-3xl overflow-hidden shadow-2xl relative max-h-[90vh] flex flex-col z-10"
+            className="w-full max-w-lg bg-bg-surface border border-border-divider rounded-3xl overflow-y-auto overscroll-contain custom-scroll shadow-2xl relative max-h-[90dvh] z-10"
           >
             <div className="absolute top-4 right-4 flex gap-2 z-20">
               <button
@@ -87,37 +87,35 @@ export function InvestmentDetails({
             </div>
 
             {/* Header */}
-            <div className="p-8 pb-6 border-b border-border-divider bg-bg-surface z-10">
-              <div className="flex gap-5 mb-8">
-                <motion.div
-                  layoutId={`icon-${asset.id}`}
-                  className={`w-16 h-16 rounded-2xl flex items-center justify-center border ${getAssetColor(asset.type)}`}
+            <div className="p-5 sm:p-8 sm:pb-6 border-b border-border-divider bg-bg-surface [overflow-wrap:anywhere]">
+              <div className="flex gap-3 sm:gap-5 mb-6">
+                <div
+                  className={`w-11 h-11 sm:w-16 sm:h-16 shrink-0 rounded-2xl flex items-center justify-center border ${getAssetColor(asset.type)}`}
                 >
                   {React.cloneElement(
                     getAssetIcon(asset.type) as React.ReactElement<{size?: number}>,
                     { size: 32 },
                   )}
-                </motion.div>
+                </div>
                 <div className="min-w-0">
-                  <BadgeTipo tipo={asset.type} />
-                  <motion.h3
-                    layoutId={`ticker-${asset.id}`}
+                  <div className="min-h-8 pr-20"><BadgeTipo tipo={asset.type} /></div>
+                  <h3
                     title={investmentLabel(asset)}
                     className="text-3xl font-bold text-text-main leading-tight mt-1 [overflow-wrap:anywhere]"
                   >
                     {investmentLabel(asset)}
-                  </motion.h3>
-                  {asset.ticker && <p className="text-text-muted text-sm [overflow-wrap:anywhere]">{asset.name}</p>}
+                  </h3>
+                  {asset.ticker?.trim() && <p className="text-text-muted text-sm [overflow-wrap:anywhere]">{asset.name}</p>}
                 </div>
               </div>
 
               {/* Stats Grid */}
-              <div className="grid grid-cols-2 gap-3 mb-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6">
                 <div className="bg-bg-base/50 p-3 rounded-xl border border-border-divider/50">
                   <p className="text-text-muted text-[10px] uppercase font-bold">
-                    Saldo Atual
+                    Posição avaliada
                   </p>
-                  <p className="text-xl font-bold text-text-main">
+                  <p className="text-xl sm:text-base font-bold text-text-main">
                     {saldoAtual === null ? "Indisponível" : formatCurrency(saldoAtual)}
                   </p>
                 </div>
@@ -125,23 +123,23 @@ export function InvestmentDetails({
                 {asset.type === "FIXED_INCOME" ? (
                   <div className="bg-bg-base/50 p-3 rounded-xl border border-border-divider/50">
                     <p className="text-text-muted text-[10px] uppercase font-bold">
-                      Valor Aplicado
+                      Custo da posição
                     </p>
-                    <p className="text-lg font-medium text-text-main">
+                    <p className="text-lg sm:text-base font-medium text-text-main">
                       {custoTotal === null ? "Indisponível" : formatCurrency(custoTotal)}
                     </p>
                   </div>
                 ) : (
                   <div
-                    className={`bg-bg-base/50 p-3 rounded-xl border ${isPositivo ? "border-emerald-500/20" : "border-rose-500/20"}`}
+                    className={`bg-bg-base/50 p-3 rounded-xl border ${variacaoPerc === null ? "border-border-divider" : isPositivo ? "border-emerald-500/20" : "border-rose-500/20"}`}
                   >
                     <p className="text-text-muted text-[10px] uppercase font-bold">
-                      Rentabilidade
+                      Variação sobre o custo
                     </p>
                     <p
-                      className={`text-xl font-bold ${isPositivo ? "text-emerald-400" : "text-rose-400"}`}
+                      className={`text-xl font-bold ${variacaoPerc === null ? "text-text-muted" : isPositivo ? "text-emerald-400" : "text-rose-400"}`}
                     >
-                      {isPositivo ? "+" : ""}
+                      {variacaoPerc !== null && isPositivo ? "+" : ""}
                       {variacaoPerc === null ? "Indisponível" : `${variacaoPerc.toFixed(2)}%`}
                     </p>
                   </div>
@@ -153,16 +151,16 @@ export function InvestmentDetails({
                       <p className="text-text-muted text-[10px] uppercase font-bold">
                         Preço Médio
                       </p>
-                      <p className="text-text-main font-medium">
-                        {formatCurrency(asset.averagePrice)}
+                      <p className="text-text-main font-medium [overflow-wrap:anywhere]">
+                        {asset.averagePrice == null ? "Indisponível" : unitPrice.format(asset.averagePrice)}
                       </p>
                     </div>
                     <div className="bg-bg-base/50 p-3 rounded-xl border border-border-divider/50">
                       <p className="text-text-muted text-[10px] uppercase font-bold">
-                        Cotação Atual
+                        Preço unitário
                       </p>
-                      <p className="text-text-main font-medium">
-                        {asset.currentPrice == null ? "Indisponível" : formatCurrency(asset.currentPrice)}
+                      <p className="text-text-main font-medium [overflow-wrap:anywhere]">
+                        {asset.currentPrice == null ? "Indisponível" : unitPrice.format(asset.currentPrice)}
                       </p>
                     </div>
                   </>
@@ -171,8 +169,9 @@ export function InvestmentDetails({
 
               <p className="text-xs text-text-muted mb-4 break-words">
                 Avaliação: {asset.valuationDate ? formatCalendarDate(asset.valuationDate) : "data indisponível"}
-                {" · "}{asset.valuationSource || "origem desconhecida"}
-                {asset.valuationBasis === "TOTAL" && " · Total informado; preço unitário aproximado"}
+                {" · "}{asset.valuationSource === "USER_PROVIDED" ? "Avaliação manual" : asset.valuationSource || "origem desconhecida"}
+                {asset.valuationBasis === "TOTAL" && " · Total informado"}
+                {asset.valuationBasis === "TOTAL" && asset.type !== "FIXED_INCOME" && asset.currentPrice != null && " · Preço unitário aproximado"}
               </p>
               {/* Actions */}
               <div className="flex gap-3">
@@ -202,11 +201,8 @@ export function InvestmentDetails({
             </div>
 
             {/* Histórico Scrollable */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ delay: 0.2 }}
-              className="bg-bg-base p-6 flex-1 overflow-y-auto custom-scroll"
+            <div
+              className="bg-bg-base p-6"
             >
               <div className="flex items-center gap-2 mb-4 text-text-muted">
                 <History size={14} />
@@ -257,7 +253,7 @@ export function InvestmentDetails({
                           </p>
                           <p className="text-[10px] text-text-muted">
                             {transacao.date ? formatCalendarDate(transacao.date) : <span aria-label="Data indisponível">—</span>}
-                            {!transacao.date && transacao.legacyDateRaw && <span className="block break-all">{transacao.legacyDateRaw} · Fuso desconhecido</span>}
+                            {!transacao.date && transacao.legacyDateRaw && <span className="block break-all">Data não informada</span>}
                           </p>
                         </div>
                       </div>
@@ -272,7 +268,7 @@ export function InvestmentDetails({
                           {transacao.type !== "INTEREST" && (
                             <p className="text-[10px] text-text-muted">
                               {transacao.quantity} un. @{" "}
-                              {formatCurrency(transacao.price)}
+                              {unitPrice.format(transacao.price)}
                             </p>
                           )}
                         </div>
@@ -293,9 +289,9 @@ export function InvestmentDetails({
                 )}
               </div>
               <InvestmentCorrections investmentId={asset.id}/>
-            </motion.div>
+            </div>
           </motion.div>
-        </div>
+        </DialogLayer>
       )}
     </AnimatePresence>
   );

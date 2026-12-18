@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 import { onboardingClient } from "./client";
 import { createOnboardingFlow } from "./flow";
 
-const fixture = JSON.parse(readFileSync("../tasks/evidencias/CF-028/examples.json", "utf8"));
+const fixture = JSON.parse(readFileSync("tests/fixtures/onboarding/examples.json", "utf8"));
 it("retains the frozen identity through invalid complete and operation GET, then replays the identical command", async () => {
   vi.stubGlobal("crypto", webcrypto);
   const prepared = structuredClone(fixture.prepareResponse.data);

@@ -15,10 +15,12 @@ vi.mock("framer-motion", async () => {
     exit?: unknown;
     transition?: unknown;
   }) => <div {...Object.fromEntries(Object.entries(props).filter(([key]) =>
-    !["initial", "animate", "exit", "transition"].includes(key)
+    !["initial", "animate", "exit", "variants", "transition"].includes(key)
   ))} />;
 
   return {
+    useIsPresent: () => true,
+    useReducedMotion: () => false,
     AnimatePresence: ({ children }: { children: React.ReactNode }) => <>{children}</>,
     motion: { div: MotionDiv },
   };

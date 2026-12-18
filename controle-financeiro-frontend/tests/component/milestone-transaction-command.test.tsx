@@ -3,6 +3,7 @@ import {afterEach,expect,test,vi} from "vitest";
 import {TransactionCommandModal} from "@/components/forms/transactionCommandModal";
 import {transactionService} from "@/services/transactionService";
 import {ApiError} from "@/services/api";
+vi.mock("@/hooks/useUser",()=>({useUser:()=>({user:{privacyMode:false}})}));
 afterEach(()=>{sessionStorage.clear();vi.restoreAllMocks();});
 const props={transaction:{id:"forecast",description:"Previsão",amount:100,remainingAmount:60,date:"2026-09-07",createdAt:"2026-09-07T00:00:00",isPaid:false,type:"EXPENSE" as const,accountId:"account"},kind:"settle" as const,ownerId:"owner",onClose:vi.fn(),onSuccess:async()=>{}};
 test("lost settlement freezes its command across reopen and explicit retry preserves every field",async()=>{

@@ -134,7 +134,21 @@ class AdoptionRuntimeTest {
             assertThat(app.call("GET", "/accounts", null, tokenA).body()).contains("Only A");
             assertThat(app.call("GET", "/accounts", null, tokenB).body()).doesNotContain("Only A");
             assertThat(app.call("DELETE", "/accounts/" + id, null, tokenB).statusCode()).isEqualTo(404);
-            assertThat(app.call("GET", "/planning?month=1&year=2026", null, tokenA).statusCode()).isEqualTo(200);
+            String plan = "/planning?month=1&year=2026";
+            var empty = app.call("GET", plan, null, tokenA);
+            assertThat(empty.statusCode()).isEqualTo(200);
+            assertThat(new java.math.BigDecimal(field(empty.body(), "incomeForecast"))).isZero();
+            assertThat(count(schema, "monthly_plans")).isZero();
+
+            var saved = app.call("PATCH", "/planning/income",
+                    "{\"month\":1,\"year\":2026,\"income\":954.32}", tokenA);
+            assertThat(saved.statusCode()).as(saved.body()).isEqualTo(204);
+            var ownPlan = app.call("GET", plan, null, tokenA);
+            var otherPlan = app.call("GET", plan, null, tokenB);
+            assertThat(ownPlan.statusCode()).isEqualTo(200);
+            assertThat(otherPlan.statusCode()).isEqualTo(200);
+            assertThat(new java.math.BigDecimal(field(ownPlan.body(), "incomeForecast"))).isEqualByComparingTo("954.32");
+            assertThat(new java.math.BigDecimal(field(otherPlan.body(), "incomeForecast"))).isZero();
             assertThat(count(schema, "monthly_plans")).isEqualTo(1);
             assertThat(count(schema, "accounts")).isEqualTo(1);
             assertThat(count(schema, "shedlock")).isZero();

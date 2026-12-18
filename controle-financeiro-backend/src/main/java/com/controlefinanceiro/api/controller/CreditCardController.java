@@ -31,13 +31,20 @@ public class CreditCardController {
 
     @PostMapping
     public ResponseEntity<CreditCardResponseDTO> create(@RequestBody @Valid CreateCardDTO data, @AuthenticationPrincipal User user) {
-        log.info("API: Criar Cartão '{}'. Usuário: {}", data.name(), user.getEmail());
+        log.info("API: Criar cartão.");
         return ResponseEntity.ok(service.createCard(data, user));
+    }
+
+    @PatchMapping("/{id}/archive")
+    public ResponseEntity<Void> archive(@PathVariable UUID id, @RequestBody @Valid ArchiveCardDTO data,
+                                        @AuthenticationPrincipal User user) {
+        service.setArchived(id, data.archived(), user);
+        return ResponseEntity.noContent().build();
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable UUID id, @AuthenticationPrincipal User user) {
-        log.warn("API: Excluir Cartão {}. Usuário: {}", id, user.getEmail());
+        log.warn("API: Excluir cartão.");
         service.deleteCard(id, user);
         return ResponseEntity.noContent().build();
     }
@@ -45,7 +52,7 @@ public class CreditCardController {
     @PostMapping("/transaction")
     public ResponseEntity<Void> createTransaction(@RequestBody @Valid CreateCardTransactionDTO data,
                                                   @AuthenticationPrincipal User user) {
-        log.info("API: Nova Compra no Cartão {}. Valor: {}. Parcelas: {}", data.cardId(), data.amount(), data.totalInstallments());
+        log.info("API: Registrar compra no cartão.");
         service.createTransaction(data, user);
         return ResponseEntity.ok().build();
     }
@@ -55,7 +62,7 @@ public class CreditCardController {
             @PathVariable UUID id,
             @RequestBody @Valid UpdateCardDTO data,
             @AuthenticationPrincipal User user) {
-        log.info("API: Atualizar Cartão {}", id);
+        log.info("API: Atualizar cartão.");
         return ResponseEntity.ok(service.update(id, data, user));
     }
 
@@ -65,7 +72,7 @@ public class CreditCardController {
             @RequestParam @Min(1) @Max(12) Integer month,
             @RequestParam @Min(1) @Max(9999) Integer year,
             @AuthenticationPrincipal User user) {
-        log.debug("API: Ler Fatura Cartão {} - {}/{}", id, month, year);
+        log.debug("API: Consultar fatura.");
         return ResponseEntity.ok(service.getInvoiceDetails(id, month, year, user));
     }
 
@@ -75,7 +82,7 @@ public class CreditCardController {
             @RequestBody @Valid PayInvoiceDTO data,
             @AuthenticationPrincipal User user) {
 
-        log.info("API: PAGAMENTO FATURA Cartão {}. Valor: {}. É adiantamento? {}", id, data.amount(), data.isPrepayment());
+        log.info("API: Pagar fatura.");
         return ResponseEntity.ok(service.payInvoice(id, data, user));
     }
 

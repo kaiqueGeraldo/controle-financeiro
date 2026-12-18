@@ -1,3 +1,4 @@
+import { monetaryAggregate } from "@/utils/monetaryAggregate";
 import { useEffect, useState } from "react";
 import { planningService } from "@/services/planningService";
 import { usePlanningContext } from "@/contexts/planningContext";
@@ -143,9 +144,12 @@ export function usePlanning() {
         dateRef.getFullYear(),
         newIncome,
       );
-      refreshPlanning(true);
+      // The visible month may have changed while this write was in flight.
+      window.dispatchEvent(new Event("refreshPlanning"));
+      return true;
     } catch {
       toast.error("Erro ao salvar receita");
+      return false;
     }
   };
 
@@ -161,14 +165,15 @@ export function usePlanning() {
   };
 
   // --- CÁLCULOS DERIVADOS ---
-  const totalExpenses = items.reduce((acc, item) => acc + item.amount, 0);
-  const remainingBalance = incomeForecast - totalExpenses;
+  const totalExpenses = monetaryAggregate(items.map(item => item.amount));
+  const remainingBalance = totalExpenses === null ? null : monetaryAggregate([incomeForecast, -totalExpenses]);
   const monthFormatted = dateRef.toLocaleDateString("pt-BR", {
     month: "long",
     year: "numeric",
   });
 
   return {
+    privacyMode: !!user?.privacyMode,
     items,
     categories,
     incomeForecast,

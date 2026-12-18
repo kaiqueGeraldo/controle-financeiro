@@ -22,6 +22,7 @@ const initialUserFixture = {
   notifSemanal: true,
 };
 let currentUser = initialUserFixture;
+let loadingUser = false;
 
 let mode = "login";
 
@@ -40,7 +41,11 @@ vi.mock("@/contexts/modals/authModalContext", () => ({
 }));
 
 vi.mock("@/hooks/useUser", () => ({
-  useUser: () => ({ user: currentUser, clearUser, refetchUser }),
+  useUser: () => ({ user: loadingUser ? null : currentUser, clearUser, refetchUser,
+    togglePrivacy: async () => {
+      await userService.updatePreferences({ privacyMode: !currentUser.privacyMode });
+      return true;
+    } }),
 }));
 
 vi.mock("@/hooks/useSidebar", () => ({ useSidebar: () => ({ scrolled: false }) }));
@@ -65,6 +70,7 @@ vi.mock("@/components/modals/confirmModal", () => ({ ConfirmationModal: () => nu
 
 describe("CF-011: autenticação e configurações acessíveis", () => {
   beforeEach(() => {
+    loadingUser = false;
     mode = "login";
     currentUser = initialUserFixture;
     vi.clearAllMocks();
@@ -73,6 +79,17 @@ describe("CF-011: autenticação e configurações acessíveis", () => {
       currentUser = { ...currentUser, ...preferences };
       return { status: 200, data: currentUser };
     });
+  });
+
+  test("distingue credenciais de login das novas senhas no cadastro", async () => {
+    mode = "";
+    const user = userEvent.setup();
+    render(<AuthScreen />);
+    expect(screen.getByLabelText("E-mail").getAttribute("autocomplete")).toBe("username");
+    expect(screen.getByLabelText("Senha").getAttribute("autocomplete")).toBe("current-password");
+    await user.click(screen.getByRole("button", { name: "Cadastre-se" }));
+    expect((await screen.findByLabelText("Confirmar Senha")).getAttribute("autocomplete")).toBe("new-password");
+    expect(screen.getByLabelText("Senha").getAttribute("autocomplete")).toBe("new-password");
   });
 
   test("login vazio identifica a senha e não envia credenciais incompletas", async () => {
@@ -137,7 +154,7 @@ describe("CF-011: autenticação e configurações acessíveis", () => {
 
     await user.click(screen.getByRole("switch", { name: "Modo Privacidade" }));
     await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Preferência atualizada"));
-    expect(refetchUser).toHaveBeenCalledTimes(1);
+    expect(refetchUser).not.toHaveBeenCalled();
 
     rendered.rerender(<ConfiguracoesScreen />);
     expect(screen.getByRole("switch", { name: "Modo Privacidade" }).getAttribute("aria-checked")).toBe("true");
@@ -157,5 +174,17 @@ describe("CF-011: autenticação e configurações acessíveis", () => {
 
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Erro ao exportar a planilha"));
     expect(createObjectUrl).not.toHaveBeenCalled();
+  });
+
+  test("não oferece alternância de privacidade antes de identificar o titular", () => {
+    loadingUser = true;
+    const view = render(<ConfiguracoesScreen />);
+    expect(screen.queryByRole("switch", { name: "Modo Privacidade" })).toBeNull();
+    expect(userService.updatePreferences).not.toHaveBeenCalled();
+
+    currentUser = { ...initialUserFixture, privacyMode: true };
+    loadingUser = false;
+    view.rerender(<ConfiguracoesScreen />);
+    expect(screen.getByRole("switch", { name: "Modo Privacidade" }).getAttribute("aria-checked")).toBe("true");
   });
 });

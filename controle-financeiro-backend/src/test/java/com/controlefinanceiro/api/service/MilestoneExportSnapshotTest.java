@@ -60,7 +60,7 @@ class MilestoneExportSnapshotTest extends PostgresIntegrationTest {
             release.countDown();bytes=export.get(20,TimeUnit.SECONDS);
         } finally {release.countDown();((Advised)ledger).removeAdvice(barrier);}
         try(var workbook=new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
-            var sheet=workbook.getSheetAt(0);List<String> names=new ArrayList<>();
+            var sheet=workbook.getSheet("Dados completos");List<String> names=new ArrayList<>();
             for(int i=8;i<=sheet.getLastRowNum();i++){var row=sheet.getRow(i);if(row.getCell(8).getStringCellValue().equals("USER"))names.add(row.getCell(2).getStringCellValue());}
             String observed="income="+new BigDecimal(sheet.getRow(2).getCell(2).getStringCellValue()).doubleValue()+", userRows="+names.size()+", unique="+new HashSet<>(names).size()+", concurrentIncluded="+names.contains("Concurrent after snapshot");
             System.out.println("H02 controlled export: "+observed);
@@ -70,7 +70,7 @@ class MilestoneExportSnapshotTest extends PostgresIntegrationTest {
                     .startsWith("Base conhecida: 2026-09-07;");
         }
         try(var workbook=new XSSFWorkbook(new ByteArrayInputStream(service.exportToExcel(u,9,2026,null,null)))) {
-            assertThat(new BigDecimal(workbook.getSheetAt(0).getRow(2).getCell(2).getStringCellValue())).isEqualByComparingTo("511.00");
+            assertThat(new BigDecimal(workbook.getSheet("Dados completos").getRow(2).getCell(2).getStringCellValue())).isEqualByComparingTo("511.00");
             assertThat(workbook.getSheet("Cobertura").getRow(3).getCell(0).getStringCellValue())
                     .startsWith("Base conhecida: 2026-09-08;");
         }

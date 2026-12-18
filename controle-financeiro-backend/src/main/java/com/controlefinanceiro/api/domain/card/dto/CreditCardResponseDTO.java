@@ -13,10 +13,11 @@ public record CreditCardResponseDTO(
         BigDecimal limit,
         Integer closingDay,
         Integer dueDay,
-        BigDecimal creditBalance
+        BigDecimal creditBalance,
+        boolean archived
 ) {
     public CreditCardResponseDTO(CreditCard c) {
         this(c.getId(), c.getName(), c.getLast4Digits(), c.getColor(), c.getBrand(),
-                c.getLimit(), c.getClosingDay(), c.getDueDay(), c.getCreditBalance());
+                c.getLimit(), c.getClosingDay(), c.getDueDay(), c.getCreditBalance(), c.isArchived());
     }
 }

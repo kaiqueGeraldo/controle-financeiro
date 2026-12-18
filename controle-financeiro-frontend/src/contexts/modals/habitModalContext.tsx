@@ -8,22 +8,38 @@ interface HabitModalContextType {
   closeNewHabit: () => void;
 }
 
+type HabitModalContextActions = Pick<HabitModalContextType, Extract<keyof HabitModalContextType, `open${string}` | `close${string}`>>;
+const Actions = createContext<HabitModalContextActions | undefined>(undefined);
 const HabitModalContext = createContext<HabitModalContextType | undefined>(undefined);
 
 export function HabitModalProvider({ children }: { children: ReactNode }) {
   const [isNewHabitOpen, setIsNewHabitOpen] = useState(false);
 
-  const value = useMemo(() => ({
-    isNewHabitOpen,
+  const actions = useMemo(() => ({
     openNewHabit: () => setIsNewHabitOpen(true),
     closeNewHabit: () => setIsNewHabitOpen(false),
-  }), [isNewHabitOpen]);
+  }), []);
 
-  return <HabitModalContext.Provider value={value}>{children}</HabitModalContext.Provider>;
+  const value = useMemo(() => ({
+    ...actions,
+    isNewHabitOpen,
+  }), [actions, isNewHabitOpen]);
+
+  return (
+    <Actions.Provider value={actions}>
+      <HabitModalContext.Provider value={value}>{children}</HabitModalContext.Provider>
+    </Actions.Provider>
+  );
 }
 
 export const useHabitModals = () => {
+  const actions = useContext(Actions);
+  if (!actions) throw new Error("useHabitModals deve ser usado dentro do HabitModalProvider");
+  return actions;
+};
+
+export const useHabitModalState = () => {
   const context = useContext(HabitModalContext);
-  if (!context) throw new Error("useHabitModals deve ser usado dentro do Provider");
+  if (!context) throw new Error("useHabitModalState deve ser usado dentro do Provider");
   return context;
 };

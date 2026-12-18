@@ -5,6 +5,7 @@ import { FinanceProvider, useFinanceContext } from "@/contexts/financeContext";
 import { DashboardProvider, useDashboardContext } from "@/contexts/dashboardContext";
 import { PlanningProvider, usePlanningContext } from "@/contexts/planningContext";
 import { useCards } from "@/hooks/useCards";
+import { categoryService } from "@/services/categoryService";
 import { accountService } from "@/services/accountService";
 import { dashboardService } from "@/services/dashboardService";
 import { planningService } from "@/services/planningService";
@@ -59,4 +60,93 @@ test.each(["accounts", "dashboard", "planning"] as const)("R03: falha de %s impe
   expect(view.result.current.finance.saldoTotal).toBe(900);
   expect(view.result.current.dashboard.flowData.expense).toBe(100);
   expect(view.result.current.dashboard.chartData).toEqual([{ label: "current", valor: 900 }]);
+});
+
+test("compartilha categorias e atualiza saldos sem repetir a busca de categorias", async () => {
+  const get = vi.mocked(categoryService.getAll);
+  get.mockClear();
+  get.mockResolvedValue({ status: 200, data: [
+    { id: "expense", name: "Compras", type: "EXPENSE", icon: "Tag", color: "#000" },
+    { id: "income", name: "Salário", type: "INCOME", icon: "Tag", color: "#000" },
+  ] });
+  const view = renderHook(() => ({ finance: useFinanceContext(), planning: usePlanningContext() }), { wrapper: Providers });
+  await act(async () => vi.advanceTimersByTimeAsync(350));
+  expect(view.result.current.planning.categories.map(c => c.id)).toEqual(["expense"]);
+  vi.mocked(accountService.getAll).mockClear();
+  await act(async () => view.result.current.finance.refresh());
+  expect(accountService.getAll).toHaveBeenCalledTimes(1);
+  expect(get).toHaveBeenCalledTimes(1);
+  await act(async () => vi.advanceTimersByTimeAsync(300_000));
+  await act(async () => view.result.current.finance.refresh());
+  expect(get).toHaveBeenCalledTimes(2);
+});
+
+test("CF038: domínios inativos não antecipam leitura e a reconciliação explícita continua obrigatória", async () => {
+  const flow = vi.mocked(dashboardService.getMonthlyFlow).mockClear();
+  const plan = vi.mocked(planningService.getByMonth).mockClear();
+  const accounts = vi.mocked(accountService.getAll).mockClear();
+  const view = renderHook(() => useCards(), { wrapper: ({ children }) =>
+    <FinanceProvider><DashboardProvider active={false}><PlanningProvider active={false}>
+      {children}
+    </PlanningProvider></DashboardProvider></FinanceProvider> });
+  await act(async () => vi.advanceTimersByTimeAsync(350));
+  expect(flow).not.toHaveBeenCalled();
+  expect(plan).not.toHaveBeenCalled();
+  expect(accounts).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    const result = view.result.current.refreshAll();
+    await vi.advanceTimersByTimeAsync(350);
+    await result;
+  });
+  expect(flow).toHaveBeenCalledTimes(1);
+  expect(plan).toHaveBeenCalledTimes(1);
+  expect(accounts).toHaveBeenCalledTimes(2);
+});
+
+test("CF038: notificações síncronas de gravação compartilham a releitura, a próxima gravação invalida", async () => {
+  const accounts = vi.mocked(accountService.getAll).mockClear();
+  renderHook(() => useFinanceContext(), { wrapper: FinanceProvider });
+  await act(async () => {
+    window.dispatchEvent(new Event("refreshFinance"));
+    window.dispatchEvent(new Event("refreshFinance"));
+  });
+  expect(accounts).toHaveBeenCalledTimes(2);
+  await act(async () => { window.dispatchEvent(new Event("refreshFinance")); });
+  expect(accounts).toHaveBeenCalledTimes(3);
+});
+
+test("CF038: gráfico do período selecionado é relido após lançamento", async () => {
+  const chart = vi.mocked(dashboardService.getWealthChart).mockClear();
+  const view = renderHook(() => useDashboardContext(), { wrapper: Providers });
+  await act(async () => view.result.current.fetchChartData("1Y"));
+  await act(async () => { window.dispatchEvent(new Event("refreshExtract")); });
+  expect(chart).toHaveBeenCalledTimes(2);
+  expect(chart.mock.calls[1][0]).toBe("1Y");
+});
+
+test("CF038: falha de categorias no planejamento permite nova tentativa", async () => {
+  const failure = Object.assign(new Error("Categorias"), { status: 403 });
+  vi.mocked(categoryService.getAll).mockRejectedValueOnce(failure)
+    .mockResolvedValueOnce({ status: 200, data: [{ id: "x", name: "Teste", type: "EXPENSE", icon: "Tag", color: "#000" }] });
+  const view = renderHook(() => usePlanningContext(), { wrapper: Providers });
+  await act(async () => vi.advanceTimersByTimeAsync(350));
+  expect(view.result.current.error).toBe(failure);
+  await act(async () => {
+    const retry = view.result.current.refreshPlanning(true, false);
+    await vi.advanceTimersByTimeAsync(350);
+    await retry;
+  });
+  expect(view.result.current.error).toBeNull();
+  expect(view.result.current.categories.map(c => c.id)).toEqual(["x"]);
+});
+
+test("CF038: a reconciliação de cartões absorve a notificação financeira do mesmo evento", async () => {
+  const accounts = vi.mocked(accountService.getAll).mockClear();
+  const view = renderHook(() => useFinanceContext(), { wrapper: Providers });
+  await act(async () => vi.advanceTimersByTimeAsync(350));
+  await act(async () => {
+    window.dispatchEvent(new Event("refreshFinance"));
+    await view.result.current.refresh(true);
+  });
+  expect(accounts).toHaveBeenCalledTimes(2);
 });

@@ -100,7 +100,7 @@ class Cf021ReportingIntegrationTest extends PostgresIntegrationTest {
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsByteArray();
         try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(xlsx))) {
-            assertThat(new BigDecimal(workbook.getSheetAt(0).getRow(2).getCell(2).getStringCellValue()).doubleValue()).isEqualTo(12.34);
+            assertThat(new BigDecimal(workbook.getSheet("Dados completos").getRow(2).getCell(2).getStringCellValue()).doubleValue()).isEqualTo(12.34);
         }
         mvc.perform(get("/transactions/export?month=9").header("Authorization", auth))
                 .andExpect(status().isBadRequest());
@@ -152,7 +152,7 @@ class Cf021ReportingIntegrationTest extends PostgresIntegrationTest {
                 .getTotalElements()).isEqualTo(6);
 
         try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(transactionService.exportToExcel(owner)))) {
-            var sheet = workbook.getSheetAt(0);
+            var sheet = workbook.getSheet("Dados completos");
             assertThat(new BigDecimal(sheet.getRow(2).getCell(2).getStringCellValue()).doubleValue()).isEqualTo(100.0);
             assertThat(new BigDecimal(sheet.getRow(3).getCell(2).getStringCellValue()).doubleValue()).isEqualTo(49.0);
         }
@@ -239,7 +239,7 @@ class Cf021ReportingIntegrationTest extends PostgresIntegrationTest {
         assertThat(cash.observed().balance()).isEqualByComparingTo("0.00");
         try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(
                 transactionService.exportToExcel(owner, 9, 2026, null, null)))) {
-            var sheet = workbook.getSheetAt(0);
+            var sheet = workbook.getSheet("Dados completos");
             assertThat(new BigDecimal(sheet.getRow(3).getCell(2).getStringCellValue()).doubleValue()).isEqualTo(0.0);
             assertThat(sheet.getRow(8).getCell(10)).isNull();
             assertThat(sheet.getRow(9).getCell(10)).isNull();
@@ -267,7 +267,7 @@ class Cf021ReportingIntegrationTest extends PostgresIntegrationTest {
         assertThat(transactions.findFilteredByUserId(owner.getId(), DAY, DAY, null, null,
                 PageRequest.of(1, 30)).getTotalElements()).isEqualTo(501);
         try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(transactionService.exportToExcel(owner)))) {
-            var sheet = workbook.getSheetAt(0);
+            var sheet = workbook.getSheet("Dados completos");
             assertThat(new BigDecimal(sheet.getRow(2).getCell(2).getStringCellValue()).doubleValue()).isEqualTo(5.01);
             assertThat(sheet.getLastRowNum()).isEqualTo(508);
             assertThat(sheet.getRow(508).getCell(0).getStringCellValue()).isEqualTo("07/09/2026");
@@ -319,8 +319,8 @@ class Cf021ReportingIntegrationTest extends PostgresIntegrationTest {
         assertThat(year.observed().balance()).isEqualByComparingTo("18.20");
         try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(
                 transactionService.exportToExcel(owner, 9, 2026, null, null)))) {
-            assertThat(new BigDecimal(workbook.getSheetAt(0).getRow(6).getCell(2).getStringCellValue()).doubleValue()).isEqualTo(18.20);
-            assertThat(workbook.getSheetAt(0).getRow(8).getCell(9)).isNull();
+            assertThat(new BigDecimal(workbook.getSheet("Dados completos").getRow(6).getCell(2).getStringCellValue()).doubleValue()).isEqualTo(18.20);
+            assertThat(workbook.getSheet("Dados completos").getRow(8).getCell(9)).isNull();
         }
         sale.setRealizedResult(null);
         investmentOperations.saveAndFlush(sale);
@@ -390,17 +390,23 @@ class Cf021ReportingIntegrationTest extends PostgresIntegrationTest {
 
         try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(
                 transactionService.exportToExcel(owner, 9, 2026, null, null)))) {
-            assertThat(new BigDecimal(workbook.getSheetAt(0).getRow(3).getCell(2).getStringCellValue()).doubleValue()).isEqualTo(140.0);
-            var cardSheet = workbook.getSheet("Consumo cartão");
+            assertThat(new BigDecimal(workbook.getSheet("Dados completos").getRow(3).getCell(2).getStringCellValue()).doubleValue()).isEqualTo(140.0);
+            var cardSheet = workbook.getSheet("Cartões");
             assertThat(cardSheet.getRow(1).getCell(0).getStringCellValue()).isEqualTo("07/09/2026");
             assertThat(cardSheet.getRow(1).getCell(3).getNumericCellValue()).isEqualTo(120.0);
             assertThat(cardSheet.getRow(2).getCell(0).getStringCellValue()).isEqualTo("08/09/2026");
             assertThat(cardSheet.getRow(2).getCell(3).getNumericCellValue()).isEqualTo(-20.0);
+            for (int i = 1; i <= 2; i++) {
+                assertThat(cardSheet.getRow(i).getCell(4).getStringCellValue()).isEqualTo("Cartão sintético");
+                assertThat(cardSheet.getRow(i).getCell(6).getStringCellValue()).isEqualTo("Compras sintéticas");
+                assertThat(cardSheet.getRow(i).getCell(7).getStringCellValue()).isEqualTo(purchase.getId().toString());
+            }
         }
         try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(
                 transactionService.exportToExcel(owner, 9, 2026, null, account.getId())))) {
-            assertThat(new BigDecimal(workbook.getSheetAt(0).getRow(3).getCell(2).getStringCellValue()).doubleValue()).isEqualTo(40.0);
-            assertThat(workbook.getSheet("Consumo cartão")).isNull();
+            assertThat(new BigDecimal(workbook.getSheet("Dados completos").getRow(3).getCell(2).getStringCellValue()).doubleValue()).isEqualTo(40.0);
+            assertThat(workbook.getSheet("Cartões").getPhysicalNumberOfRows()).isEqualTo(1);
+            assertThat(workbook.getSheet("Cartões").getLastRowNum()).isZero();
         }
     }
 

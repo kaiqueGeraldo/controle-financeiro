@@ -293,6 +293,7 @@ export default function AuthScreen() {
                     <Mail className="absolute left-4 top-3.5 w-5 h-5 text-text-muted group-focus-within:text-emerald-500 transition-colors" />
                     <input 
                       id="auth-email"
+                      autoComplete="username"
                       name="email"
                       type="email" 
                       placeholder="seu@email.com"
@@ -327,6 +328,7 @@ export default function AuthScreen() {
                     <Lock className="absolute left-4 top-3.5 w-5 h-5 text-text-muted group-focus-within:text-emerald-500 transition-colors" />
                     <input 
                       id="auth-password"
+                      autoComplete={isLogin ? "current-password" : "new-password"}
                       name="senha"
                       type={showPassword ? "text" : "password"} 
                       placeholder="••••••••"
@@ -362,6 +364,7 @@ export default function AuthScreen() {
                         <Lock className="absolute left-4 top-3.5 w-5 h-5 text-text-muted group-focus-within:text-emerald-500 transition-colors" />
                         <input 
                           id="auth-confirm-password"
+                          autoComplete="new-password"
                           name="confirmarSenha"
                           type={showConfirmPassword ? "text" : "password"} 
                           placeholder="••••••••"

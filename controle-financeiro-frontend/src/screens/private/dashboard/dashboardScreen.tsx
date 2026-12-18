@@ -1,10 +1,11 @@
 "use client";
-import { monetaryAggregate } from "@/utils/monetaryAggregate";
+import { activeAccountTotals } from "@/utils/activeAccountTotals";
 
 import {
   DashboardCardConfig,
   DEFAULT_CONFIG,
 } from "@/components/forms/configDashboardModal";
+import { transactionPresentation } from "@/components/screens/extract/transactionPresentation";
 import { BalanceCard } from "@/components/screens/dashboard/balanceCard";
 import { DataLoadError } from "@/components/screens/dashboard/dataLoadError";
 import { GoalsCard } from "@/components/screens/dashboard/goalsCard";
@@ -24,7 +25,6 @@ import { formatCurrency } from "@/utils/format";
 import { formatCalendarDate } from "@/utils/date";
 import { History, Landmark, Loader2, Plus } from "lucide-react";
 import { useMemo } from "react";
-import Link from "next/link";
 
 const getCardColorClass = (name: string) => {
   const n = name.toLowerCase();
@@ -41,11 +41,11 @@ export default function DashboardScreen() {
   const { user } = useUser();
   const {
     accounts,
-    saldoTotal,
+    accountPosition,
     isLoading: isLoadingFinance,
     error: financeError,
   } = useFinanceData();
-  const { cards, isLoading: isLoadingCards, error: cardsError, refreshAll: refreshCards } = useCards();
+  const { activeCards, summary, isLoading: isLoadingCards, error: cardsError, refreshAll: refreshCards } = useCards();
   const { goals, isLoading: isLoadingGoals, error: goalsError, refreshGoals } = useGoals();
   const {
     totalInvestido,
@@ -80,11 +80,13 @@ export default function DashboardScreen() {
     investmentsError ||
     flowError ||
     recentTransactionsError;
-  const patrimonioTotal = saldoTotal===null||totalInvestido===null?null:monetaryAggregate([saldoTotal,totalInvestido]);
+  const { balance: saldoTotal, total: patrimonioTotal } = useMemo(
+    () => activeAccountTotals(accountPosition, totalInvestido),
+    [accountPosition, totalInvestido],
+  );
 
-  const resumoFaturas = useMemo(() => {
-    const total = monetaryAggregate(cards.map(card => card.currentInvoiceValue));
-    const lista = [...cards]
+  const faturas = useMemo(() =>
+    [...activeCards]
       .sort((a, b) => b.currentInvoiceValue - a.currentInvoiceValue)
       .map((card) => ({
         id: card.id,
@@ -92,9 +94,7 @@ export default function DashboardScreen() {
         valor: card.currentInvoiceValue,
         vencimento: `Dia ${card.dueDay}`,
         cor: getCardColorClass(card.name),
-      }));
-    return { total, lista };
-  }, [cards]);
+      })), [activeCards]);
 
   // Função limpa e segura
   const getConfig = (): DashboardCardConfig[] => {
@@ -176,6 +176,7 @@ export default function DashboardScreen() {
               despesas={flowData.expense}
               receitas={flowData.income}
               percentual={flowData.percentage}
+              balance={flowData.balance}
               investmentResult={flowData.investmentResult}
               coverage={flowData.coverage} observed={flowData.observed}
             />
@@ -185,8 +186,8 @@ export default function DashboardScreen() {
         return (
           <div key={item.id} className={spanClass}>
             <InvoicesCard
-              total={resumoFaturas.total}
-              lista={resumoFaturas.lista}
+              total={summary.totalInvoice}
+              lista={faturas}
             />
           </div>
         );
@@ -240,36 +241,35 @@ export default function DashboardScreen() {
         return (
           <div
             key={item.id}
-            className={`${spanClass} bg-bg-surface border border-border-divider rounded-2xl p-6 shadow-sm flex flex-col h-full min-h-50`}
+            className={`${spanClass} bg-bg-surface border border-border-divider rounded-2xl p-6 shadow-sm flex flex-col h-full min-w-0 min-h-50`}
           >
             <h3 className="text-sm font-bold text-text-muted uppercase tracking-wider mb-4 flex items-center gap-2">
               <History size={16} /> Extrato Recente
             </h3>
-            <div className="space-y-3 flex-1 overflow-y-auto custom-scroll pr-1 max-h-40">
+            <div className="flex flex-1 flex-col gap-3">
               {recentTransactions.length > 0 ? (
-                recentTransactions.slice(0, 4).map((tx) => {
-                  const cash = tx.cashDelta === undefined ? (tx.type === "EXPENSE" ? -tx.amount : tx.amount) : tx.cashDelta;
-                  const forecast = tx.status === "PENDING" || tx.status === "PARTIALLY_SETTLED" || tx.status === "FULFILLED" || tx.status === "CANCELLED";
+                recentTransactions.slice(0, 5).map((tx) => {
+                  const { cash, label, amount, secondary } = transactionPresentation(tx);
                   return (
                   <div
                     key={tx.id}
                     className="flex flex-wrap gap-2 justify-between items-center text-sm border-b border-border-divider/50 pb-2 last:border-0 last:pb-0"
                   >
                     <div className="min-w-0 flex-1 basis-36">
-                      <p className="text-text-main font-medium truncate max-w-37.5 sm:max-w-50">
+                      <p className="text-text-main font-medium [overflow-wrap:anywhere]">
                         {tx.description}
                       </p>
                       <p className="text-[10px] text-text-muted">
-                        {formatCalendarDate(tx.date)}
+                        {formatCalendarDate(tx.date)}{label && ` · ${label}`}
                       </p>
                     </div>
-                    <div className="flex flex-col items-end max-w-full">
+                    <div className="flex min-w-0 flex-col items-end max-w-full [overflow-wrap:anywhere]">
                     <PrivacyBlur
-                      className={`max-w-full shrink-0 [overflow-wrap:anywhere] font-bold ${tx.type === "INCOME" ? "text-emerald-500" : "text-text-main"}`}
+                      className={`max-w-full shrink-0 [overflow-wrap:anywhere] font-bold ${cash !== null && cash > 0 ? "text-emerald-500" : "text-text-main"}`}
                     >
-                      {forecast ? `Previsto: ${formatCurrency(tx.amount)}` : cash === null ? "Caixa indisponível" : `${cash < 0 ? "- " : cash > 0 ? "+ " : ""}${formatCurrency(Math.abs(cash))}`}
+                      {amount}
                     </PrivacyBlur>
-                    {!forecast && tx.cashAmount !== undefined && tx.cashAmount !== tx.amount && <PrivacyBlur className="text-xs text-text-muted">Bruto: {formatCurrency(tx.amount)}</PrivacyBlur>}
+                    {secondary && <PrivacyBlur className="text-xs text-text-muted">{secondary}</PrivacyBlur>}
                     </div>
                   </div>
                 );})
@@ -318,16 +318,12 @@ export default function DashboardScreen() {
         <h1 className="text-2xl font-bold">Dashboard</h1>
       </div>
 
-      <aside className="rounded-xl border border-border-divider bg-bg-surface p-4 text-sm">
-        <p>Quer organizar seus saldos e compromissos iniciais? A entrevista é opcional e preserva os registros existentes.</p>
-        <Link href="/onboarding" className="mt-2 inline-block text-emerald-500 underline focus-visible:outline-2 focus-visible:outline-offset-2">Abrir configuração inicial</Link>
-      </aside>
-
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 grid-flow-dense">
         {config.filter((item) => item.visible).map((item) => renderCard(item))}
       </div>
 
       <button
+        aria-label="Novo lançamento"
         onClick={openNewTransaction}
         className="fixed bottom-8 right-8 w-14 h-14 bg-emerald-500 hover:bg-emerald-400 text-white rounded-full shadow-[0_0_20px_rgba(16,185,129,0.4)] flex items-center justify-center transition-all hover:scale-110 z-30 cursor-pointer"
       >

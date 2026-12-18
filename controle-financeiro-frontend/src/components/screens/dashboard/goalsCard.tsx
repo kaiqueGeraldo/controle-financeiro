@@ -1,3 +1,5 @@
+import { useUser } from "@/hooks/useUser";
+import { formatGoalPercent, goalProgress, reserveLabel } from "@/utils/goalProgress";
 import { PrivacyBlur } from "@/components/ui/privacyBlur";
 import { Goal } from "@/types";
 import { formatCurrency } from "@/utils/format";
@@ -9,6 +11,7 @@ interface GoalsCardProps {
 }
 
 export function GoalsCard({ goals, onNewGoal }: GoalsCardProps) {
+  const hidden = useUser().user?.privacyMode;
   const topGoals = goals.slice(0, 3);
 
   return (
@@ -19,14 +22,15 @@ export function GoalsCard({ goals, onNewGoal }: GoalsCardProps) {
 
       <div className="space-y-4 flex-1">
         {topGoals.length > 0 ? topGoals.map((meta) => {
-          const percentual = Math.min((meta.currentValue / meta.targetValue) * 100, 100);
+          const progress = goalProgress(meta);
+          const percentual = hidden ? 0 : progress.ratio * 100;
           const isComplete = percentual >= 100;
           
           return (
             <div key={meta.id} className="bg-bg-base/50 rounded-xl p-4 border border-border-divider/50">
               <div className="flex items-center gap-4">
                 <div className="relative flex items-center justify-center w-12 h-12 shrink-0">
-                  <svg width="48" height="48" className="transform -rotate-90">
+                  <svg width="48" height="48" className={hidden || !progress.known ? "invisible" : "transform -rotate-90"}>
                     <circle cx="24" cy="24" r="20" stroke="#27272a" strokeWidth="4" fill="transparent" />
                     <circle
                       cx="24" cy="24" r="20" stroke={isComplete ? "#3b82f6" : "#10b981"} strokeWidth="4" fill="transparent"
@@ -36,7 +40,7 @@ export function GoalsCard({ goals, onNewGoal }: GoalsCardProps) {
                     />
                   </svg>
                   <PrivacyBlur className={`absolute text-[10px] font-bold ${isComplete ? 'text-blue-400' : 'text-emerald-400'}`}>
-                    {percentual.toFixed(0)}%
+                    {progress.known ? formatGoalPercent(percentual) : "—"}
                   </PrivacyBlur>
                 </div>
 
@@ -44,6 +48,14 @@ export function GoalsCard({ goals, onNewGoal }: GoalsCardProps) {
                   <h4 className="font-bold text-sm text-text-main truncate" title={meta.title}>
                     {meta.title}
                   </h4>
+                  {meta.useChecklist ? (
+                    <>
+                      <PrivacyBlur className="mt-1 text-sm font-bold">{progress.label}</PrivacyBlur>
+                      <PrivacyBlur className="text-xs text-text-muted">{reserveLabel(meta)}</PrivacyBlur>
+                    </>
+                  ) : !progress.known ? (
+                    <PrivacyBlur>{progress.label}</PrivacyBlur>
+                  ) : (
                   <PrivacyBlur className="flex items-end gap-1 mt-1 truncate w-min">
                     <PrivacyBlur className={`font-bold text-sm ${isComplete ? 'text-blue-400' : 'text-emerald-400'}`}>
                       {meta.type === 'MONETARY' ? formatCurrency(meta.currentValue) : meta.currentValue}
@@ -52,6 +64,7 @@ export function GoalsCard({ goals, onNewGoal }: GoalsCardProps) {
                       / {meta.type === 'MONETARY' ? formatCurrency(meta.targetValue) : meta.targetValue}
                     </PrivacyBlur>
                   </PrivacyBlur>
+                  )}
                 </div>
               </div>
             </div>

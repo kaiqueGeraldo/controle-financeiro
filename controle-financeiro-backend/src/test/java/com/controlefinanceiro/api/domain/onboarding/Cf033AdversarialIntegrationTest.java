@@ -30,7 +30,7 @@ class Cf033AdversarialIntegrationTest extends OnboardingApplicationSupport {
     @Autowired AccountService accounts;
 
     @BeforeEach void recordDisposableEnvironment() throws Exception {
-        assertThat(sql.queryForObject("select count(*) from flyway_schema_history where success and version is not null",Integer.class)).isEqualTo(16);
+        assertThat(sql.queryForObject("select count(*) from flyway_schema_history where success and version is not null",Integer.class)).isEqualTo(17);
         String output = System.getenv("CF032_EVIDENCE");
         if(output != null && !Files.exists(Path.of(output,"backend-environment.json")))
             evidence("backend-environment",Map.of("jvmZone",java.time.ZoneId.systemDefault().getId(),
@@ -96,7 +96,7 @@ class Cf033AdversarialIntegrationTest extends OnboardingApplicationSupport {
         assertThat(transactions.getCashSummary(user,1,2027,null,null).observed().entries()).isEqualByComparingTo("0.30");
         byte[] bytes = transactions.exportToExcel(user,1,2027,null,null);
         try (var book = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
-            assertThat(book.getSheetAt(0).getRow(2).getCell(2).getStringCellValue()).isEqualTo("0.30");
+            assertThat(book.getSheet("Dados completos").getRow(2).getCell(2).getStringCellValue()).isEqualTo("0.30");
         }
         if (System.getenv("CF032_EVIDENCE") != null)
             Files.write(Path.of(System.getenv("CF032_EVIDENCE"),"centavos.xlsx"), bytes, StandardOpenOption.CREATE_NEW);

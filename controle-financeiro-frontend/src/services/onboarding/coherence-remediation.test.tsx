@@ -5,8 +5,8 @@ import { onboardingClient } from "./client";
 import { createOnboardingFlow } from "./flow";
 import { parseSession, parseSummary } from "./result";
 
-const e01 = JSON.parse(readFileSync("../tasks/evidencias/CF-028/examples.json", "utf8"));
-const bounds = JSON.parse(readFileSync("../tasks/evidencias/saneamento-CF-028-origem/snapshots.json", "utf8"));
+const e01 = JSON.parse(readFileSync("tests/fixtures/onboarding/examples.json", "utf8"));
+const bounds = JSON.parse(readFileSync("tests/fixtures/onboarding/snapshots.json", "utf8"));
 const completed = () => ({ ...structuredClone(e01.saveResponse.data), status: "COMPLETED", version: "2", pendingIntent: null, completedReceipt: structuredClone(e01.completeResponse.data) });
 beforeEach(() => vi.stubGlobal("crypto", webcrypto));
 

@@ -1,4 +1,5 @@
 import { removeAuthCookie, setAuthCookie } from "@/actions/authActions";
+import { inviteToOnboarding, dismissOnboardingInvite } from "@/services/onboarding/invitation";
 import { publishSessionChange } from "@/actions/sessionBoundary";
 import { useAuthModals } from "@/contexts/modals/authModalContext";
 import { login, logout, register } from "@/services/authService";
@@ -44,7 +45,7 @@ export function useAuth() {
   const validate = () => {
     const newErrors: { [key: string]: string } = {};
 
-    const emailError = validarEmail(formData.email);
+    const emailError = validarEmail(formData.email, !isLogin);
     if (emailError) newErrors.email = emailError;
 
     if (isLogin) {
@@ -87,6 +88,8 @@ export function useAuth() {
         await setAuthCookie(response?.data.token);
       }
 
+      if (isLogin) dismissOnboardingInvite();
+      else inviteToOnboarding(formData.email);
       publishSessionChange("login");
 
       closeSessionExpired();
@@ -147,6 +150,7 @@ export function useAuth() {
       console.log("Aviso: Não foi possível invalidar o token na API.", error);
     } finally {
       clearUser();
+      dismissOnboardingInvite();
       await removeAuthCookie();
       publishSessionChange("logout");
       if (onClose) onClose();

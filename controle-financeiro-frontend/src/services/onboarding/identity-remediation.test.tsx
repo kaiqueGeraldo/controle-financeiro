@@ -11,7 +11,7 @@ import { canonicalString, parseSession, parseSummary } from "./result";
 import { parse } from "../vendor/lossless-json/parse";
 
 vi.mock("@/hooks/useUser", () => ({ useUser: () => ({ user: { id: "owner-A", privacyMode: false }, isLoading: false }) }));
-const fixture = JSON.parse(readFileSync("../tasks/evidencias/CF-028/examples.json", "utf8"));
+const fixture = JSON.parse(readFileSync("tests/fixtures/onboarding/examples.json", "utf8"));
 const a = "20000000-0000-4000-8000-000000000001", b = "20000000-0000-4000-8000-000000000002", alternate = "20000000-0000-4000-8000-000000000099";
 const amount = (value: string) => ({ state: "KNOWN", value, knownSubtotal: value, outsideIndividualRange: false, missingPaths: [] });
 const summary = () => structuredClone(fixture.completeResponse.data.summary);

@@ -14,18 +14,19 @@ import {
   Loader2,
   Wallet
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRequestCoordinator } from "@/hooks/useRequestCoordinator";
 
 interface PayInvoiceModalProps {
+  privacyMode?: boolean;
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void | Promise<void>;
   cardId: string;
   cardName: string;
   accounts: Account[];
-  currentInvoiceValue: number;
-  originalConsumption?: number;
+  currentInvoiceValue: number | null;
+  originalConsumption?: number | null;
   creditBalance?: number;
   month: number;
   year: number;
@@ -39,6 +40,7 @@ function confirmedReconciliationMessage(error: unknown) {
 }
 
 export function PayInvoiceModal({
+  privacyMode,
   isOpen,
   onClose,
   onSuccess,
@@ -47,7 +49,7 @@ export function PayInvoiceModal({
   accounts,
   currentInvoiceValue,
   originalConsumption,
-  creditBalance=0,
+  creditBalance,
   month,
   year,
   ownerId,
@@ -55,6 +57,9 @@ export function PayInvoiceModal({
   const [isLoading, setIsLoading] = useState(false);
   const submitting = useRef(false);
   const [accountId, setAccountId] = useState("");
+  const activeAccounts = accounts.filter((account) => !account.isArchived);
+  const firstAccountId = activeAccounts[0]?.id ?? "";
+  const hasSource = activeAccounts.some((account) => account.id === accountId);
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
@@ -77,7 +82,8 @@ export function PayInvoiceModal({
     }
   };
 
-  useEffect(() => {
+  // Atualize os dados da fatura antes de exibir o formulário reaberto.
+  useLayoutEffect(() => {
     if (!isOpen) {
       initializedInvoice.current = null;
       requests.invalidate();
@@ -88,8 +94,8 @@ export function PayInvoiceModal({
     initializedInvoice.current = invoiceKey;
     if (isOpen) {
       const openedAt = new Date();
-      setAmount(currentInvoiceValue > 0 ? currentInvoiceValue.toFixed(2) : "");
-      setAccountId(accounts.length > 0 ? accounts[0].id : "");
+      setAmount(currentInvoiceValue !== null && currentInvoiceValue > 0 ? currentInvoiceValue.toFixed(2) : "");
+      setAccountId(firstAccountId);
       setIsPrepayment(false);
       setIsLoading(false);
       submitting.current = false;
@@ -122,7 +128,15 @@ export function PayInvoiceModal({
         setTime(command.time??"");setIsPrepayment(command.isPrepayment);
       }
     }
-  }, [isOpen, currentInvoiceValue, accounts, scope, storageKey, requests,month,year]);
+  }, [isOpen, currentInvoiceValue, firstAccountId, scope, storageKey, requests,month,year]);
+
+  // Pré-selecionar somente no primeiro carregamento. Uma origem que sumiu
+  // nunca pode ser substituída silenciosamente por outra conta.
+  useEffect(() => {
+    if (isOpen && outcomeRef.current === "ready" && !accountId && firstAccountId) {
+      setAccountId(firstAccountId);
+    }
+  }, [isOpen, accountId, firstAccountId, outcome]);
 
   const reconcile = async () => {
     if (submitting.current) return;
@@ -160,6 +174,7 @@ export function PayInvoiceModal({
 
   const handleSubmit = async (e: React.SyntheticEvent, retry=false) => {
     e.preventDefault();
+    if (privacyMode || currentInvoiceValue === null || (!retry && !hasSource)) return;
     if (submitting.current || (outcomeRef.current !== "ready" && !(retry&&retryAllowed&&intent.current))) return;
     submitting.current = true;
     setIsLoading(true);
@@ -183,13 +198,19 @@ export function PayInvoiceModal({
           : "Pagamento de Fatura",
       };
       intent.current=command;
-      if(storageKey)sessionStorage.setItem(`${storageKey}:intent`,JSON.stringify({version:1,command}));
+      const serializedIntent = JSON.stringify({ version: 1, command });
+      if (storageKey) sessionStorage.setItem(`${storageKey}:intent`, serializedIntent);
       // Persist the immutable command before dispatch; a reload never sends it automatically.
       remember("unknown");setRetryAllowed(false);
       await cardService.payInvoice(cardId,command);
       confirmed = true;
-      if (storageKey) sessionStorage.setItem(storageKey, "confirmed");
-      if (!request.isCurrent()) return;
+      if (!request.isCurrent()) {
+        // Uma nova operação pode ter ocupado a mesma fatura após a reabertura.
+        if (storageKey && sessionStorage.getItem(`${storageKey}:intent`) === serializedIntent) {
+          sessionStorage.setItem(storageKey, "confirmed");
+        }
+        return;
+      }
       remember("confirmed");
       await onSuccess();
       if (!request.isCurrent()) return;
@@ -219,12 +240,12 @@ export function PayInvoiceModal({
       onClose={() => { if (!submitting.current) onClose(); }}
       title={`Pagar Fatura - ${cardName}`}
     >
-      <form onSubmit={handleSubmit} className="space-y-4 mt-2">
-        <p className="text-sm text-text-muted">Saldo pagável: {formatCurrency(currentInvoiceValue)}
-          {originalConsumption!==undefined&&<> · Consumo original: {formatCurrency(originalConsumption)}</>}
-          {" · "}Crédito no cartão: {formatCurrency(creditBalance)}
+      {privacyMode ? <p role="status">Desative a privacidade para continuar.</p> : <form onSubmit={handleSubmit} className="space-y-4 mt-2">
+        <p className="text-sm text-text-muted">Saldo pagável: {currentInvoiceValue === null ? "—" : formatCurrency(currentInvoiceValue)}
+          {originalConsumption!==undefined&&<> · Consumo original: {originalConsumption === null ? "—" : formatCurrency(originalConsumption)}</>}
+          {" · "}Crédito no cartão: {creditBalance == null ? "—" : formatCurrency(creditBalance)}
         </p>
-        <fieldset disabled={isLoading||outcome!=="ready"} className="space-y-4">
+        <fieldset disabled={currentInvoiceValue === null || isLoading || outcome !== "ready"} className="space-y-4">
         {/* Toggle Tipo de Pagamento */}
         <div className="flex bg-bg-base p-1 rounded-xl border border-border-divider">
           <button
@@ -253,11 +274,17 @@ export function PayInvoiceModal({
             <select
               id="invoice-payment-account"
               required
-              value={accountId}
+              value={hasSource ? accountId : ""}
               onChange={(e) => setAccountId(e.target.value)}
               className="w-full bg-bg-base border border-border-divider rounded-xl py-3 pl-10 pr-4 text-text-main appearance-none focus:outline-none focus:border-emerald-500 cursor-pointer text-sm"
             >
-              {accounts.map((acc) => (
+              {!hasSource && (
+                <option value="" disabled>
+                  {outcome !== "ready" ? "Conta original indisponível"
+                    : activeAccounts.length ? "Selecione uma conta" : "Nenhuma conta disponível"}
+                </option>
+              )}
+              {activeAccounts.map((acc) => (
                 <option key={acc.id} value={acc.id}>
                   {acc.name} (Saldo: R$ {acc.balance.toFixed(2)})
                 </option>
@@ -285,7 +312,7 @@ export function PayInvoiceModal({
               placeholder="0,00"
             />
           </div>
-          {!isPrepayment && currentInvoiceValue > 0 && (
+          {!isPrepayment && currentInvoiceValue !== null && currentInvoiceValue > 0 && (
             <p className="text-[10px] text-text-muted mt-1 ml-1">
               Saldo pagável: R${" "}
               {currentInvoiceValue.toLocaleString("pt-BR", {
@@ -342,9 +369,9 @@ export function PayInvoiceModal({
             Atualizar dados sem repetir pagamento
           </button>
         )}
-        {outcome==="unknown"&&retryAllowed&&<button type="button" disabled={isLoading} onClick={e=>void handleSubmit(e,true)} className="w-full rounded-xl border border-border-divider p-3 font-bold">Repetir a mesma intenção</button>}
+        {outcome==="unknown"&&retryAllowed&&<button type="button" disabled={currentInvoiceValue === null || isLoading} onClick={e=>void handleSubmit(e,true)} className="w-full rounded-xl border border-border-divider p-3 font-bold">Repetir a mesma intenção</button>}
         <button
-          disabled={isLoading || outcome !== "ready"}
+          disabled={!hasSource || currentInvoiceValue === null || isLoading || outcome !== "ready"}
           type="submit"
           className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3.5 rounded-xl mt-2 flex justify-center items-center gap-2 transition cursor-pointer"
         >
@@ -357,7 +384,7 @@ export function PayInvoiceModal({
             </>
           )}
         </button>
-      </form>
+      </form>}
     </Modal>
   );
 }

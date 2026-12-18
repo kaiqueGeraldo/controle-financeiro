@@ -17,8 +17,8 @@ export function Field({ label, path, value, onChange, issues, type = "text", opt
   const sensitive = type === "money" || type === "quantity";
   const str = typeof value === "string" || typeof value === "number" ? String(value) : "";
   return <div className="min-w-0 space-y-1">
-    <label htmlFor={id} className={type === "checkbox" ? "flex items-start gap-3 text-sm text-text-main" : "block text-sm font-medium text-text-main"}>
-      {type === "checkbox" && <input id={id} type="checkbox" className="mt-1 h-4 w-4 shrink-0" checked={value === true} onChange={e => onChange(e.target.checked)} aria-invalid={errors.length > 0 || undefined} aria-describedby={described} />}
+    <label htmlFor={id} className={path.endsWith("/state") ? "sr-only" : type === "checkbox" ? "flex items-start gap-3 text-sm text-text-main" : "block text-sm font-medium text-text-main"}>
+      {type === "checkbox" && <input id={id} type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-600" checked={value === true} onChange={e => onChange(e.target.checked)} aria-invalid={errors.length > 0 || undefined} aria-describedby={described} />}
       {label}
     </label>
     {type !== "checkbox" && (options ? <select id={id} className={controlClass} value={str} onChange={e => onChange(e.target.value || undefined)} aria-invalid={errors.length > 0 || undefined} aria-describedby={described}>

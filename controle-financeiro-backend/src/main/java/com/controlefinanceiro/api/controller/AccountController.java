@@ -1,6 +1,7 @@
 package com.controlefinanceiro.api.controller;
 
 import com.controlefinanceiro.api.domain.account.dto.AccountResponseDTO;
+import com.controlefinanceiro.api.domain.account.dto.ArchiveAccountDTO;
 import com.controlefinanceiro.api.domain.account.dto.CreateAccountDTO;
 import com.controlefinanceiro.api.domain.account.dto.UpdateAccountDTO;
 import com.controlefinanceiro.api.domain.user.User;
@@ -25,7 +26,7 @@ public class AccountController {
 
     @PostMapping
     public ResponseEntity<AccountResponseDTO> create(@RequestBody @Valid CreateAccountDTO data, @AuthenticationPrincipal User user) {
-        log.info("API: Criar Conta '{}'. Usuário: {}", data.name(), user.getEmail());
+        log.info("API: Criar conta.");
         var newAccount = service.create(data, user);
         return ResponseEntity.ok(newAccount);
     }
@@ -40,7 +41,7 @@ public class AccountController {
             @PathVariable UUID id,
             @RequestBody @Valid UpdateAccountDTO data,
             @AuthenticationPrincipal User user) {
-        log.info("API: Atualizar Conta {}", id);
+        log.info("API: Atualizar conta.");
         var updatedAccount = service.update(id, data, user);
         return ResponseEntity.ok(updatedAccount);
     }
@@ -50,9 +51,16 @@ public class AccountController {
         return ResponseEntity.ok(service.position(user));
     }
 
+    @PatchMapping("/{id}/archive")
+    public ResponseEntity<Void> setArchived(@PathVariable UUID id, @RequestBody @Valid ArchiveAccountDTO data,
+                                             @AuthenticationPrincipal User user) {
+        service.setArchived(id, data.archived(), user);
+        return ResponseEntity.noContent().build();
+    }
+
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable UUID id, @AuthenticationPrincipal User user) {
-        log.warn("API: Excluir Conta {}. Usuário: {}", id, user.getEmail());
+        log.warn("API: Arquivar conta.");
         service.delete(id, user);
         return ResponseEntity.noContent().build();
     }

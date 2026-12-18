@@ -29,6 +29,8 @@ interface CardModalContextType {
   closeDeleteCard: () => void;
 }
 
+type CardModalContextActions = Pick<CardModalContextType, Extract<keyof CardModalContextType, `open${string}` | `close${string}`>>;
+const Actions = createContext<CardModalContextActions | undefined>(undefined);
 const CardModalContext = createContext<CardModalContextType | undefined>(undefined);
 
 export function CardModalProvider({ children }: { children: ReactNode }) {
@@ -38,12 +40,7 @@ export function CardModalProvider({ children }: { children: ReactNode }) {
   const [payInvoiceData, setPayInvoiceData] = useState<PayInvoiceData>(null);
   const [cardToDeleteId, setCardToDeleteId] = useState<string | null>(null);
 
-  const value = useMemo(() => ({
-    isNewCardOpen,
-    newCardTransactionCardId: isNewCardTransactionOpen ? newCardTransactionCardId : undefined,
-    payInvoiceData,
-    cardToDeleteId,
-    
+  const actions = useMemo(() => ({
     openNewCard: () => setIsNewCardOpen(true),
     closeNewCard: () => setIsNewCardOpen(false),
     openNewCardTransaction: (id?: string) => { setNewCardTransactionCardId(id); setIsNewCardTransactionOpen(true); },
@@ -52,13 +49,31 @@ export function CardModalProvider({ children }: { children: ReactNode }) {
     closePayInvoice: () => setPayInvoiceData(null),
     openDeleteCard: (id: string) => setCardToDeleteId(id),
     closeDeleteCard: () => setCardToDeleteId(null),
-  }), [isNewCardOpen, isNewCardTransactionOpen, newCardTransactionCardId, payInvoiceData, cardToDeleteId]);
+  }), []);
 
-  return <CardModalContext.Provider value={value}>{children}</CardModalContext.Provider>;
+  const value = useMemo(() => ({
+    ...actions,
+    isNewCardOpen,
+    newCardTransactionCardId: isNewCardTransactionOpen ? newCardTransactionCardId : undefined,
+    payInvoiceData,
+    cardToDeleteId,
+  }), [actions, isNewCardOpen, isNewCardTransactionOpen, newCardTransactionCardId, payInvoiceData, cardToDeleteId]);
+
+  return (
+    <Actions.Provider value={actions}>
+      <CardModalContext.Provider value={value}>{children}</CardModalContext.Provider>
+    </Actions.Provider>
+  );
 }
 
 export const useCardModals = () => {
+  const actions = useContext(Actions);
+  if (!actions) throw new Error("useCardModals deve ser usado dentro do CardModalProvider");
+  return actions;
+};
+
+export const useCardModalState = () => {
   const context = useContext(CardModalContext);
-  if (!context) throw new Error("useCardModals deve ser usado dentro do CardModalProvider");
+  if (!context) throw new Error("useCardModalState deve ser usado dentro do CardModalProvider");
   return context;
 };

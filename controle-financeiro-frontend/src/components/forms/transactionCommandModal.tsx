@@ -1,6 +1,7 @@
 "use client";
 
 import {useRef,useState} from "react";
+import {useUser} from "@/hooks/useUser";
 import {Modal} from "@/components/ui/modal";
 import {transactionService,type FinancialTransactionCommand} from "@/services/transactionService";
 import {ApiError} from "@/services/api";
@@ -19,6 +20,7 @@ function loadIntent(key:string):SavedIntent|null {
 export function TransactionCommandModal({transaction,kind,ownerId,onClose,onSuccess}: {
   transaction:Transaction;kind:TransactionCommandKind;ownerId:string;onClose:()=>void;onSuccess:()=>Promise<unknown>;
 }) {
+  const {user}=useUser();
   const storageKey=`financial-command:${ownerId}:${transaction.id}:${kind}`;
   const [saved,setSaved]=useState<SavedIntent|null>(()=>loadIntent(storageKey));
   const pending=useRef<FinancialTransactionCommand|null>(saved?.command??null);
@@ -70,6 +72,11 @@ export function TransactionCommandModal({transaction,kind,ownerId,onClose,onSucc
     } finally {dispatching.current=false;setBusy(false);}
   }
   const input="block w-full bg-bg-base border border-border-divider rounded-lg p-2";
+  if (user?.privacyMode) {
+    return <Modal isOpen onClose={()=>{if(!busy)onClose();}} title={title}>
+      <p role="status">Desative a privacidade para continuar.</p>
+    </Modal>;
+  }
   return <Modal isOpen onClose={()=>{if(!busy)onClose();}} title={title}>
     <form onSubmit={submit} className="space-y-4">
       <p className="text-sm">O registro original e seus vínculos permanecem no histórico.</p>

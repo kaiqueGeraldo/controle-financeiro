@@ -10,6 +10,8 @@ interface AuthModalContextType {
   closeSessionExpired: () => void;
 }
 
+type AuthModalContextActions = Pick<AuthModalContextType, Extract<keyof AuthModalContextType, `open${string}` | `close${string}`>>;
+const Actions = createContext<AuthModalContextActions | undefined>(undefined);
 const AuthModalContext = createContext<AuthModalContextType | undefined>(undefined);
 
 export function AuthModalProvider({ children }: { children: ReactNode }) {
@@ -22,19 +24,33 @@ export function AuthModalProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("sessionExpired", handleSessionExpired);
   }, []);
 
-  const value = useMemo(() => ({
-    isLogoutOpen,
-    isSessionExpired,
+  const actions = useMemo(() => ({
     openLogout: () => setIsLogoutOpen(true),
     closeLogout: () => setIsLogoutOpen(false),
     closeSessionExpired: () => setIsSessionExpired(false),
-  }), [isLogoutOpen, isSessionExpired]);
+  }), []);
 
-  return <AuthModalContext.Provider value={value}>{children}</AuthModalContext.Provider>;
+  const value = useMemo(() => ({
+    ...actions,
+    isLogoutOpen,
+    isSessionExpired,
+  }), [actions, isLogoutOpen, isSessionExpired]);
+
+  return (
+    <Actions.Provider value={actions}>
+      <AuthModalContext.Provider value={value}>{children}</AuthModalContext.Provider>
+    </Actions.Provider>
+  );
 }
 
 export const useAuthModals = () => {
+  const actions = useContext(Actions);
+  if (!actions) throw new Error("useAuthModals deve ser usado dentro do AuthModalProvider");
+  return actions;
+};
+
+export const useAuthModalState = () => {
   const context = useContext(AuthModalContext);
-  if (!context) throw new Error("useAuthModals deve ser usado dentro do AuthModalProvider");
+  if (!context) throw new Error("useAuthModalState deve ser usado dentro do AuthModalProvider");
   return context;
 };

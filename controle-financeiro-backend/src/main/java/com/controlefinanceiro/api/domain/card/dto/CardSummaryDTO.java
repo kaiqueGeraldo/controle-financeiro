@@ -15,5 +15,6 @@ public record CardSummaryDTO(
         BigDecimal currentInvoiceValue,
         BigDecimal committedLimit,
         BigDecimal availableLimit,
-        BigDecimal creditBalance
+        BigDecimal creditBalance,
+        boolean archived
 ) {}

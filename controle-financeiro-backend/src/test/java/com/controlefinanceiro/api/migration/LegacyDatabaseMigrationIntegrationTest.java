@@ -64,8 +64,10 @@ class LegacyDatabaseMigrationIntegrationTest {
                         Map.of("type", "SQL", "version", "13", "success", true),
                         Map.of("type", "SQL", "version", "14", "success", true),
                         Map.of("type", "SQL", "version", "15", "success", true),
-                        Map.of("type", "SQL", "version", "16", "success", true)
+                        Map.of("type", "SQL", "version", "16", "success", true),
+                        Map.of("type", "SQL", "version", "17", "success", true)
                 );
+        assertThat(sql.queryForObject("select bool_and(is_archived = false) from credit_cards", Boolean.class)).isTrue();
         assertThat(sql.queryForObject("select balance from accounts where id=?", BigDecimal.class, ACCOUNT_ID))
                 .isEqualByComparingTo("1000.25");
         assertThat(sql.queryForObject(

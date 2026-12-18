@@ -1,9 +1,10 @@
 "use client";
 
-import { ReactNode } from "react";
+import { usePathname } from "next/navigation";
+import { ReactNode, useState } from "react";
 import { BrowserTodayProvider } from "@/contexts/browserTodayContext";
 import { ToastProvider } from "@/contexts/toastContext";
-import { UserProvider } from "@/contexts/userContext";
+import { UserProvider, useUserContext } from "@/contexts/userContext";
 import { SidebarProvider } from "@/contexts/sidebarContext";
 import { FinanceProvider } from "@/contexts/financeContext";
 import { GoalsProvider } from "@/contexts/goalsContext";
@@ -25,39 +26,63 @@ export function AppProviders({ children }: { children: ReactNode }) {
     <BrowserTodayProvider>
       <ToastProvider>
         <UserProvider>
-          <SidebarProvider>
-            <AuthModalProvider>
-              <TransactionModalProvider>
-                <AccountModalProvider>
-                  <CardModalProvider>
-                    <PlanningModalProvider>
-                      <GoalModalProvider>
-                        <InvestmentModalProvider>
-                          <HabitModalProvider>
-                            <FinanceProvider>
-                              <DashboardProvider>
-                                <GoalsProvider>
-                                  <PlanningProvider>
-                                    <InvestmentsProvider>
-                                      <HabitsProvider>
-                                        {children}
-                                      </HabitsProvider>
-                                    </InvestmentsProvider>
-                                  </PlanningProvider>
-                                </GoalsProvider>
-                              </DashboardProvider>
-                            </FinanceProvider>
-                          </HabitModalProvider>
-                        </InvestmentModalProvider>
-                      </GoalModalProvider>
-                    </PlanningModalProvider>
-                  </CardModalProvider>
-                </AccountModalProvider>
-              </TransactionModalProvider>
-            </AuthModalProvider>
-          </SidebarProvider>
+          <AuthModalProvider>
+            <RouteProviders>{children}</RouteProviders>
+          </AuthModalProvider>
         </UserProvider>
       </ToastProvider>
     </BrowserTodayProvider>
+  );
+}
+
+
+// Preserve the selected month across settings without keeping financial data mounted.
+function RouteProviders({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const { user } = useUserContext();
+  const [period, setPeriod] = useState<{ owner: string; date: Date } | null>(null);
+  if (pathname === "/configuracoes" || pathname === "/auth") return <SidebarProvider>{children}</SidebarProvider>;
+  // Keep modal and reconciliation contexts mounted, but only load their route's data.
+  const home = pathname === "/";
+  const goals = pathname === "/metas";
+  const habits = pathname === "/habitos";
+  const investments = pathname === "/investimentos";
+  const planning = pathname === "/planejamento";
+  const accounts = pathname === "/contas";
+  const finance = home || goals || investments || accounts || planning ||
+    pathname === "/extrato" || pathname === "/cartoes";
+
+  return (
+    <TransactionModalProvider>
+      <AccountModalProvider>
+        <CardModalProvider>
+          <PlanningModalProvider>
+            <GoalModalProvider>
+              <InvestmentModalProvider>
+                <HabitModalProvider>
+                  <FinanceProvider active={finance} categoriesOnly={planning}>
+                    <DashboardProvider active={home}>
+                      <GoalsProvider active={home || goals || habits || investments}>
+                        <PlanningProvider
+                          active={planning}
+                          selectedMonth={user && period?.owner === user.id ? period.date : undefined}
+                          onSelectMonth={date => { if (user) setPeriod({ owner: user.id, date }); }}
+                        >
+                          <InvestmentsProvider active={home || goals || investments || accounts}>
+                            <HabitsProvider active={habits || goals}>
+                              <SidebarProvider>{children}</SidebarProvider>
+                            </HabitsProvider>
+                          </InvestmentsProvider>
+                        </PlanningProvider>
+                      </GoalsProvider>
+                    </DashboardProvider>
+                  </FinanceProvider>
+                </HabitModalProvider>
+              </InvestmentModalProvider>
+            </GoalModalProvider>
+          </PlanningModalProvider>
+        </CardModalProvider>
+      </AccountModalProvider>
+    </TransactionModalProvider>
   );
 }

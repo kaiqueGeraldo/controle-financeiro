@@ -41,7 +41,7 @@ public class PlanningController {
     public ResponseEntity<PlanItemDTO> create(
             @RequestBody @Valid CreatePlanItemDTO data,
             @AuthenticationPrincipal User user) {
-        log.info("API: Novo item no planejamento: {} - Valor: {}", data.description(), data.amount());
+        log.info("API: Criar item de planejamento.");
         var newItem = service.createItem(data, user);
         return ResponseEntity.ok(newItem);
     }
@@ -66,14 +66,14 @@ public class PlanningController {
             @RequestBody @Valid UpdatePlanStatusDTO payload,
             @AuthenticationPrincipal User user) {
 
-        log.info("API: Alterar status item {} para {}", id, payload.status());
+        log.info("API: Alterar status do item.");
         service.updateStatus(id, payload.status(), user);
         return ResponseEntity.noContent().build();
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable UUID id, @AuthenticationPrincipal User user) {
-        log.info("API: Remover item do planejamento {}", id);
+        log.info("API: Remover item de planejamento.");
         service.delete(id, user);
         return ResponseEntity.noContent().build();
     }
@@ -82,7 +82,7 @@ public class PlanningController {
     public ResponseEntity<Void> updateIncome(
             @RequestBody @Valid UpdateIncomeDTO data,
             @AuthenticationPrincipal User user) {
-        log.info("API: Atualizar renda mensal {}/{} para {}", data.month(), data.year(), data.income());
+        log.info("API: Atualizar renda mensal.");
         service.updateIncomeForecast(user, data);
         return ResponseEntity.noContent().build();
     }

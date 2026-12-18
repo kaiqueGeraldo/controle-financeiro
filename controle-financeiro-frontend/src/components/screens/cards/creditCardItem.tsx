@@ -2,47 +2,56 @@ import { PrivacyBlur } from "@/components/ui/privacyBlur";
 import { useUser } from "@/hooks/useUser";
 import { CreditCard } from "@/services/cardService";
 import { cardLimitMetrics } from "@/utils/cardLimitMetrics";
-import { motion } from "framer-motion";
-import { Wifi } from "lucide-react";
-import Image from "next/image";
+import { formatCurrency } from "@/utils/format";
+import { useId } from "react";
 
-export const getCardStyle = (name: string, defaultColor: string) => {
+export function getCardStyle(name: string, defaultColor: string) {
   const n = name.toLowerCase();
-  if (n.includes("mercado"))
-    return {
-      bg: "bg-gradient-to-br from-[#009EE3] to-[#00102b]",
-      text: "text-white",
-    };
-  if (n.includes("nubank"))
-    return {
-      bg: "bg-gradient-to-br from-[#820AD1] to-[#400070]",
-      text: "text-white",
-    };
-  if (n.includes("rico"))
-    return {
-      bg: "bg-gradient-to-br from-[#FF7A00] to-[#FF5000]",
-      text: "text-white",
-    };
-  if (n.includes("c6"))
-    return {
-      bg: "bg-gradient-to-br from-[#1a1a1a] to-[#000000]",
-      text: "text-text-main",
-    };
-  return {
-    bg: "",
-    style: {
-      backgroundImage: `linear-gradient(135deg, ${defaultColor} 0%, #000 100%)`,
-    },
-    text: "text-white",
-  };
-};
+  const branded = n.includes("mercado") ? "#008cc9" : n.includes("nubank") ? "#8315d5"
+    : n.includes("rico") ? "#e9570b" : n.includes("c6") ? "#40434e"
+    : null;
+  const tone = /^#[a-f0-9]{3}([a-f0-9]{3})?$/i.test(defaultColor) ? defaultColor : "#344960";
 
-const CardChip = () => (
-  <div className="w-10 h-7 rounded-md bg-linear-to-br from-yellow-200 via-yellow-400 to-yellow-600 shadow-inner border border-white/20 relative overflow-hidden flex items-center justify-center opacity-90">
-    <div className="absolute inset-0 border-y border-black/10 opacity-50"></div>
-    <div className="absolute inset-0 border-x border-black/10 opacity-50 w-1/3 left-1/3"></div>
-  </div>
-);
+  const base = branded ?? `color-mix(in srgb, ${tone} 56%, #111422)`;
+  return {
+    backgroundImage: `linear-gradient(116deg, rgba(7,8,19,.46), rgba(7,8,19,.1) 58%, rgba(7,8,19,.34)), linear-gradient(148deg, ${base} 0%, color-mix(in srgb, ${base} 78%, #0c0b25) 42%, #090a18 108%)`,
+  };
+}
+
+const engraving = Array.from({ length: 23 }, (_, i) =>
+  `M${80 + i * 5} 210 C${227 + i * 4} 144 ${152 + i * 6} ${32 + i * 4} 332 ${-8 + i * 6}`
+).join(" ");
+
+function CardChip() {
+  const metal = useId();
+  return (
+    <svg aria-hidden="true" viewBox="0 0 80 38" className="shrink-0 w-[27%] max-w-20">
+      <defs>
+        <linearGradient id={metal} x2="1" y2=".6">
+          <stop stopColor="#c3a15e"/><stop offset=".32" stopColor="#fff1ba"/>
+          <stop offset=".68" stopColor="#c49750"/><stop offset="1" stopColor="#f9dfa4"/>
+        </linearGradient>
+      </defs>
+      <rect x="1" y="1" width="46" height="36" rx="6" fill={`url(#${metal})`} stroke="#fff3c8" strokeOpacity=".65"/>
+      <path d="M1 13h14m-14 12h14m18-12h14M33 25h14M10 1l8 8m20-8-8 8M10 37l8-8m20 8-8-8M20 9h8q5 0 5 6v8q0 6-5 6h-8q-5 0-5-6v-8q0-6 5-6Z"
+        fill="none" stroke="#65451b" strokeOpacity=".72"/>
+      <path d="M57 15q2 4 0 8m5-11q4 7 0 14m5-17q6 10 0 20m5-23q8 13 0 26"
+        stroke="white" strokeOpacity=".88" strokeWidth="2.2" strokeLinecap="round" fill="none"/>
+    </svg>
+  );
+}
+
+function Network({ brand }: { brand: CreditCard["brand"] }) {
+  return brand === "MASTERCARD" ? (
+    <svg role="img" aria-label="Mastercard" viewBox="0 0 51 32" className="w-[19%] max-w-14 shrink-0">
+      <circle cx="16" cy="16" r="16" fill="#eb001b"/>
+      <circle cx="35" cy="16" r="16" fill="#ffad00"/>
+      <path d="M25.5 3.13a16 16 0 0 1 0 25.74 16 16 0 0 1 0-25.74" fill="#ff6200"/>
+    </svg>
+  ) : (
+    <span className="text-2xl font-black italic leading-none tracking-tighter">VISA</span>
+  );
+}
 
 interface CreditCardItemProps {
   card: CreditCard;
@@ -55,97 +64,56 @@ export function CreditCardItem({ card, onClick }: CreditCardItemProps) {
   const { available, percentage: percentual } = cardLimitMetrics(card);
 
   return (
-    <motion.button
+    <button
       type="button"
-      layoutId={`card-container-${card.id}`}
       onClick={() => onClick(card)}
       disabled={user?.privacyMode}
       aria-label={`Ver fatura de ${card.name}, final ${card.last4Digits}`}
-      className={`group perspective-1000 relative w-full appearance-none border-0 bg-transparent p-0 text-left ${user?.privacyMode ? "cursor-default" : "cursor-pointer"}`}
-      whileHover={user?.privacyMode ? {} : { y: -5 }}
+      className="group [container-type:inline-size] w-full max-w-[24rem] appearance-none rounded-2xl text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-500 disabled:cursor-default"
     >
-      {/* O CARTÃO FÍSICO */}
-      <motion.div
-        layoutId={`card-visual-${card.id}`}
-        className={`relative w-full aspect-[1.586/1] rounded-2xl p-5 flex flex-col justify-between overflow-hidden shadow-xl transition-shadow hover:shadow-2xl ${styles.bg}`}
-        style={styles.style}
-      >
-        {/* Texturas */}
-        <div className="absolute inset-0 bg-white/5 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none mix-blend-overlay"></div>
+      <span style={styles}
+        className="relative isolate flex min-h-[63.05cqw] w-full flex-col justify-between gap-2 overflow-hidden rounded-[1.2rem] p-[7%] text-white shadow-[inset_0_1px_1px_#ffffff50,inset_0_0_0_1px_#ffffff24,0_10px_20px_-10px_#0008] motion-safe:transition-transform motion-safe:duration-200 motion-safe:group-[:enabled:hover]:-translate-y-1 motion-safe:group-active:scale-[.99]">
+        <span aria-hidden className="pointer-events-none absolute inset-0 -z-10"
+          style={{ background: "radial-gradient(ellipse at 85% -30%, #ffffff4a, transparent 60%), linear-gradient(124deg, #fff1, transparent 33%, #fff1 58%, transparent 65%)" }} />
+        <svg aria-hidden viewBox="0 0 320 202" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 -z-10 size-full" fill="none" stroke="white" strokeOpacity=".19" strokeWidth=".6">
+          <path d={engraving} />
+        </svg>
+        <span className="text-lg font-bold leading-tight tracking-tight [overflow-wrap:anywhere]">{card.name}</span>
+        <CardChip />
+        <span className="flex items-end justify-between gap-2">
+          <span className="flex flex-col gap-1.5">
+            <span className="font-mono text-lg leading-none tracking-[.12em] drop-shadow-sm">•••• {card.last4Digits}</span>
+            <span className="text-[11px] font-medium text-white/85">Vence dia {card.dueDay}</span>
+          </span>
+          <Network brand={card.brand} />
+        </span>
+      </span>
 
-        <div className="flex justify-between items-start z-10">
-          <Image
-            src={
-              card.brand === "MASTERCARD"
-                ? "https://upload.wikimedia.org/wikipedia/commons/b/b7/MasterCard_Logo.svg"
-                : "https://upload.wikimedia.org/wikipedia/commons/5/5c/Visa_Inc._logo_%282021%E2%80%93present%29.svg"
-            }
-            className="h-6 w-auto drop-shadow-md brightness-0 invert opacity-90"
-            alt={`Logo da bandeira ${card.brand}`}
-            width={40}
-            height={24}
-          />
-          <Wifi className="w-5 h-5 text-white/50 rotate-90" />
-        </div>
-
-        <div className="flex items-center gap-4 z-10 mt-1">
-          <CardChip />
-        </div>
-
-        <div className="z-10">
-          <p className="font-mono text-lg tracking-[0.15em] text-white/90 drop-shadow-md">
-            •••• {card.last4Digits}
-          </p>
-          <div className="flex justify-between items-end mt-2">
-            <p className="text-[10px] font-bold text-white/80 uppercase tracking-wide">
-              {card.name}
-            </p>
-            <p className="text-[10px] font-bold text-white/80">
-              Vence dia {card.dueDay}
-            </p>
-          </div>
-        </div>
-      </motion.div>
-
-      {/* INFO RÁPIDA */}
-      <motion.div layoutId={`card-info-${card.id}`} className="mt-3 px-1">
-        <div className="flex justify-between items-end mb-1.5">
-          <div>
-            <p className="text-[9px] text-text-muted font-bold uppercase tracking-wide">
-              Fatura Atual
-            </p>
-            <PrivacyBlur className="text-base font-bold text-text-main">
-              {card.currentInvoiceValue.toLocaleString("PT-BR", {
-                style: "currency",
-                currency: "BRL",
-              })}
+      <span className="mt-4 block px-1">
+        <span className="mb-2.5 flex flex-wrap items-end justify-between gap-2 [overflow-wrap:anywhere]">
+          <span>
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">Fatura Atual</span>
+            <PrivacyBlur className="text-base font-bold tabular-nums text-text-main">{formatCurrency(card.currentInvoiceValue)}</PrivacyBlur>
+          </span>
+          <span className="ml-auto text-right">
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-text-muted">Disponível</span>
+            <PrivacyBlur className={`justify-end text-sm font-semibold tabular-nums ${available === null ? "text-text-muted" : available < 0 ? "text-rose-500" : "text-emerald-500"}`}>
+              {available === null ? "Indisponível" : formatCurrency(available)}
             </PrivacyBlur>
-          </div>
-          <div className="text-right">
-            <p className="text-[9px] text-text-muted font-bold uppercase tracking-wide">
-              Disponível
-            </p>
-            <PrivacyBlur className="text-xs font-medium text-emerald-500">
-              {available === null ? "Indisponível" : available.toLocaleString("PT-BR", {
-                style: "currency",
-                currency: "BRL",
-              })}
-            </PrivacyBlur>
-          </div>
-        </div>
+          </span>
+        </span>
 
         {/* Barra de Limite */}
-        <div className="h-1.5 w-full bg-bg-surface-hover rounded-full overflow-hidden"
+        <span className="block h-1.5 w-full bg-bg-surface-hover rounded-full overflow-hidden"
           role="meter" aria-label="Limite comprometido" aria-valuemin={0} aria-valuemax={100}
           aria-valuenow={user?.privacyMode ? undefined : percentual ?? undefined}
           aria-valuetext={user?.privacyMode ? "Valor oculto" : percentual === null ? "Indisponível" : undefined}>
-          <motion.div
-            initial={{ width: 0 }}
-            animate={{ width: `${user?.privacyMode ? 0 : percentual ?? 0}%` }}
-            className={`h-full rounded-full ${percentual !== null && percentual > 90 ? "bg-rose-500" : "bg-emerald-500"}`}
+          <span
+            style={{ width: `${user?.privacyMode ? 0 : percentual ?? 0}%` }}
+            className={`block h-full rounded-full ${percentual !== null && percentual > 90 ? "bg-rose-500" : "bg-emerald-500"}`}
           />
-        </div>
-      </motion.div>
-    </motion.button>
+        </span>
+      </span>
+    </button>
   );
 }

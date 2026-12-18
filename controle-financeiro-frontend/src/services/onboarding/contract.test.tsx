@@ -7,8 +7,8 @@ import { onboardingClient } from "./client";
 import { ApiError } from "../api";
 
 // Approved SPEC examples are independent of the client implementation.
-const e01 = JSON.parse(readFileSync("../tasks/evidencias/CF-028/examples.json", "utf8"));
-const bounds = JSON.parse(readFileSync("../tasks/evidencias/saneamento-CF-028-origem/snapshots.json", "utf8"));
+const e01 = JSON.parse(readFileSync("tests/fixtures/onboarding/examples.json", "utf8"));
+const bounds = JSON.parse(readFileSync("tests/fixtures/onboarding/snapshots.json", "utf8"));
 const boundaryNames: string[] = bounds.cases.map((c: { name: string }) => c.name);
 beforeEach(() => vi.stubGlobal("crypto", webcrypto));
 describe("SPEC-001 entry boundary", () => {

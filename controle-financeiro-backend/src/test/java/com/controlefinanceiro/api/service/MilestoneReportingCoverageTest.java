@@ -38,8 +38,8 @@ class MilestoneReportingCoverageTest extends PostgresIntegrationTest {
         assertThat(annual.getSummary(u,2025).balance().totalIncome()).isNull();
         assertThat(annual.getSummary(u,2026).balance().coverage().state()).isEqualTo("PARTIAL");
         try(var book=new XSSFWorkbook(new ByteArrayInputStream(ledger.exportToExcel(u,7,2026,null,a)))){
-            assertThat(book.getSheetAt(0).getRow(2).getCell(1).getStringCellValue()).startsWith("Indisponível");
-            assertThat(book.getSheetAt(0).getRow(2).getCell(2).getStringCellValue()).isEqualTo("0.00");
+            assertThat(book.getSheet("Dados completos").getRow(2).getCell(1).getStringCellValue()).startsWith("Indisponível");
+            assertThat(book.getSheet("Dados completos").getRow(2).getCell(2).getStringCellValue()).isEqualTo("0.00");
             assertThat(book.getSheet("Cobertura").getRow(0).getCell(0).getStringCellValue()).contains("UNAVAILABLE");
         }
     }
@@ -59,8 +59,8 @@ class MilestoneReportingCoverageTest extends PostgresIntegrationTest {
         var flow=dashboard.getMonthlyFlow(u,9,2026);
         assertThat(flow.coverage().state()).isEqualTo("OUT_OF_RANGE");assertThat(flow.income()).isNull();assertThat(flow.observed().income()).isEqualByComparingTo("1999999999999.98");
         try(var book=new XSSFWorkbook(new ByteArrayInputStream(ledger.exportToExcel(u,9,2026,null,null)))){
-            assertThat(book.getSheetAt(0).getRow(2).getCell(1).getStringCellValue()).contains("Indisponível");
-            assertThat(book.getSheetAt(0).getRow(2).getCell(2).getStringCellValue()).isEqualTo("1999999999999.98");
+            assertThat(book.getSheet("Dados completos").getRow(2).getCell(1).getStringCellValue()).contains("Indisponível");
+            assertThat(book.getSheet("Dados completos").getRow(2).getCell(2).getStringCellValue()).isEqualTo("1999999999999.98");
         }
     }
     @Test void unknownTransferDirectionCannotFabricateAnObservedCashExit(){

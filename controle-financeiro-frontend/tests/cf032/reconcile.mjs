@@ -31,9 +31,9 @@ const report=await read('C-api.json'),book=await read('C-october.xlsx.analysis.j
 equalMoney(report.annual.balance.observed.income,'250.10');equalMoney(report.annual.balance.observed.expense,'162.20');equalMoney(report.annual.balance.observed.balance,'87.90');
 equalMoney(report.cash.observed.balance,'-13.10');assert.equal(cents(sql.accountTotal)-cents('1300.00'),cents('-13.10'));
 assert.equal(report.annual.balance.coverage.state,'PARTIAL');assert.equal(report.annual.balance.totalIncome,null);assert.equal(report.annual.investments.totalCost,null);
-const sheet=book['Extrato Financeiro'];
+const sheet=book['Dados completos'];
 for(const [label,expected] of [['Receitas realizadas:','250.10'],['Consumo e encargos (inclui cartão):','162.20'],['Resultado gerencial (não saldo bancário):','87.90']])equalMoney(sheet.find(r=>r[0]===label)[2],expected);
-const purchaseRows=book['Consumo cartão'].slice(1);assert.equal(purchaseRows.reduce((sum,r)=>sum+cents(r[3]),0n),cents('120.00'));
+const purchaseRows=book['Cartões'].slice(1);assert.equal(purchaseRows.reduce((sum,r)=>sum+cents(r[3]),0n),cents('120.00'));
 assert.ok(purchaseRows.every(r=>r[0]==='15/10/2026'));
 assert.equal(sql.transactions.find(t=>t.description==='CF032 receita').time,'12:34:56');
 const lost=await read('G-reloaded-sql.json'),protocol=await read('G-protocol.json');

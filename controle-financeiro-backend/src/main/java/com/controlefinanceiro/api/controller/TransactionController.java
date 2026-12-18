@@ -36,7 +36,7 @@ public class TransactionController {
 
     @PostMapping
     public ResponseEntity<TransactionResponseDTO> create(@RequestBody @Valid CreateTransactionDTO data, @AuthenticationPrincipal User user) {
-        log.info("API: Requisição para CRIAR transação. Usuário: {} | Valor: {} | Tipo: {}", user.getEmail(), data.amount(), data.type());
+        log.info("API: Criar transação.");
         var newTransaction = service.create(data, user);
         return ResponseEntity.ok(newTransaction);
     }
@@ -60,8 +60,7 @@ public class TransactionController {
         if ((month == null) != (year == null)) {
             throw new MissingServletRequestParameterException(month == null ? "month" : "year", "Integer");
         }
-        log.info("API: Requisição para LISTAR transações filtradas. Usuário: {} | Mês: {} | Conta: {}",
-                user.getEmail(), month, accountId);
+        log.info("API: Listar transações.");
 
         var transactions = service.listAllFiltered(user, month, year, type, accountId, pageable);
         return ResponseEntity.ok(new PagedModel<>(transactions));
@@ -84,7 +83,7 @@ public class TransactionController {
             @RequestBody @Valid UpdateTransactionDTO data,
             @AuthenticationPrincipal User user
     ) {
-        log.info("API: Requisição para ATUALIZAR transação {}. Usuário: {}", id, user.getEmail());
+        log.info("API: Atualizar transação.");
         var updatedTransaction = service.update(id, data, user);
         return ResponseEntity.ok(updatedTransaction);
     }
@@ -95,13 +94,13 @@ public class TransactionController {
             @RequestBody @Valid SettleTransactionDTO data,
             @AuthenticationPrincipal User user
     ) {
-        log.info("API: Requisição para BAIXAR transação {}. Usuário: {} | Valor: {}", id, user.getEmail(), data.amount());
+        log.info("API: Baixar transação.");
         return ResponseEntity.ok(service.settle(id, data, user));
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable UUID id, @AuthenticationPrincipal User user) {
-        log.warn("API: Requisição para EXCLUIR transação {}. Usuário: {}", id, user.getEmail());
+        log.warn("API: Excluir transação.");
         service.delete(id, user);
         return ResponseEntity.noContent().build();
     }
@@ -143,7 +142,7 @@ public class TransactionController {
         if ((month == null) != (year == null)) {
             throw new MissingServletRequestParameterException(month == null ? "month" : "year", "Integer");
         }
-        log.info("API: Exportando extrato em Excel. Usuário: {}", user.getEmail());
+        log.info("API: Exportar extrato.");
         byte[] excelData = service.exportToExcel(user, month, year, type, accountId);
 
         return ResponseEntity.ok()

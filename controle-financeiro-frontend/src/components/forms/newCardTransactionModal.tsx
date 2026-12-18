@@ -6,7 +6,7 @@ import { cardService, CreditCard } from "@/services/cardService";
 import { Category } from "@/types";
 import { localDateString } from "@/utils/date";
 import { CreditCard as CardIcon, ChevronDown, Loader2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 interface NewCardTransactionModalProps {
   isOpen: boolean;
@@ -27,8 +27,12 @@ export function NewCardTransactionModal({
 }: NewCardTransactionModalProps) {
   const [isLoading, setIsLoading] = useState(false);
   const submitting = useRef(false);
+  const [attempt, setAttempt] = useState(0);
+  const [cardState, setCardState] = useState<"loading" | "ready" | "error">("loading");
   const [cards, setCards] = useState<CreditCard[]>([]);
   const toast = useToast();
+  const fieldId = useId();
+  const expenses = categories.filter(category => category.type === "EXPENSE");
 
   const [formData, setFormData] = useState({
     description: "",
@@ -53,16 +57,40 @@ export function NewCardTransactionModal({
         description: "",
         amount: "",
         installments: "1",
-        cardId: defaultCardId || prev.cardId,
+        cardId: "",
+        categoryId: "",
       }));
 
       setIsLoading(false);
 
-      cardService.getAll().then((res) => {
-        if (res?.data) setCards(res.data);
-      });
     }
   }, [isOpen, initialDate, defaultCardId]);
+
+  useEffect(() => {
+    if (isOpen) {
+      const controller = new AbortController();
+      setCardState("loading");
+      setCards([]);
+      cardService.getAll(controller.signal).then((res) => {
+        if (controller.signal.aborted) return;
+        const active = (res.data ?? []).filter(card => !card.archived);
+        setCards(active);
+        setCardState("ready");
+        if (defaultCardId && active.some(card => card.id === defaultCardId)) {
+          setFormData(prev => ({ ...prev, cardId: defaultCardId }));
+        }
+      }).catch(() => {
+        if (!controller.signal.aborted) setCardState("error");
+      });
+      return () => controller.abort();
+    }
+  }, [isOpen, attempt, defaultCardId]);
+
+  // Preferir a primeira despesa só até a escolha do usuário. Se a opção
+  // selecionada desaparecer, exigir nova escolha em vez de trocar o vínculo.
+  const categoryId = formData.categoryId
+    ? expenses.find(category => category.id === formData.categoryId)?.id ?? ""
+    : expenses[0]?.id ?? "";
 
   const handleSubmit = async (e: React.SyntheticEvent) => {
     e.preventDefault();
@@ -73,9 +101,14 @@ export function NewCardTransactionModal({
     try {
       const amountClean = Number(formData.amount);
 
-      if (!formData.cardId) {
+      if (!cards.some(card => card.id === formData.cardId)) {
         toast.error("Selecione um cartão de crédito.");
         setIsLoading(false);
+        return;
+      }
+
+      if (!categoryId) {
+        toast.error("Selecione uma categoria de despesa.");
         return;
       }
 
@@ -84,7 +117,7 @@ export function NewCardTransactionModal({
         amount: amountClean,
         date: formData.date,
         time: formData.time || null,
-        categoryId: formData.categoryId,
+        categoryId,
         cardId: formData.cardId,
         totalInstallments: Number(formData.installments),
       });
@@ -104,7 +137,7 @@ export function NewCardTransactionModal({
       <form onSubmit={handleSubmit} className="space-y-4 mt-2">
         {/* 1. VALOR PRINCIPAL */}
         <div>
-          <label className="text-xs text-text-muted font-bold uppercase ml-1">
+          <label htmlFor={`${fieldId}-amount`} className="text-xs text-text-muted font-bold uppercase ml-1">
             Valor da Compra
           </label>
           <div className="relative mt-1">
@@ -112,6 +145,7 @@ export function NewCardTransactionModal({
               R$
             </span>
             <input
+              id={`${fieldId}-amount`}
               type="number"
               step="0.01"
               required
@@ -128,10 +162,11 @@ export function NewCardTransactionModal({
 
         {/* 2. DESCRIÇÃO */}
         <div>
-          <label className="text-xs text-text-muted font-bold uppercase ml-1">
+          <label htmlFor={`${fieldId}-description`} className="text-xs text-text-muted font-bold uppercase ml-1">
             O que você comprou?
           </label>
           <input
+            id={`${fieldId}-description`}
             type="text"
             required
             placeholder="Ex: Uber, Amazon, Jantar..."
@@ -146,10 +181,11 @@ export function NewCardTransactionModal({
         {/* 3. DATA, HORA E CARTÃO */}
         <div className="grid grid-cols-3 gap-3">
           <div>
-            <label className="text-xs text-text-muted font-bold uppercase ml-1">
+            <label htmlFor={`${fieldId}-date`} className="text-xs text-text-muted font-bold uppercase ml-1">
               Data
             </label>
             <input
+              id={`${fieldId}-date`}
               type="date"
               required
               value={formData.date}
@@ -160,10 +196,11 @@ export function NewCardTransactionModal({
             />
           </div>
           <div>
-            <label className="text-xs text-text-muted font-bold uppercase ml-1">
+            <label htmlFor={`${fieldId}-time`} className="text-xs text-text-muted font-bold uppercase ml-1">
               Hora
             </label>
             <input
+              id={`${fieldId}-time`}
               type="time"
               aria-label="Horário informado (opcional)"
               value={formData.time}
@@ -174,12 +211,14 @@ export function NewCardTransactionModal({
             />
           </div>
           <div>
-            <label className="text-xs text-text-muted font-bold uppercase ml-1">
+            <label htmlFor={`${fieldId}-card`} className="text-xs text-text-muted font-bold uppercase ml-1">
               Cartão
             </label>
             <div className="relative mt-1">
               <select
                 required
+                id={`${fieldId}-card`}
+                aria-label="Cartão"
                 value={formData.cardId}
                 onChange={(e) =>
                   setFormData({ ...formData, cardId: e.target.value })
@@ -187,7 +226,7 @@ export function NewCardTransactionModal({
                 className="w-full bg-bg-base border border-border-divider rounded-xl py-3 px-2 text-text-main appearance-none focus:outline-none focus:border-purple-500 cursor-pointer text-sm"
               >
                 <option value="" disabled>
-                  Selecione
+                  {cardState === "loading" ? "Carregando…" : cards.length ? "Selecione" : cardState === "error" ? "Falha ao carregar" : "Sem cartão ativo"}
                 </option>
                 {cards.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -200,25 +239,35 @@ export function NewCardTransactionModal({
           </div>
         </div>
 
+        {cardState === "error" && (
+          <p role="alert" className="text-sm text-text-main">
+            Erro ao carregar cartões.{" "}
+            <button type="button" className="underline" onClick={() => setAttempt(value => value + 1)}>
+              Tentar novamente
+            </button>
+          </p>
+        )}
+
         {/* 4. CATEGORIA E PARCELAMENTO (Lado a Lado) */}
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="text-xs text-text-muted font-bold uppercase ml-1">
+            <label htmlFor={`${fieldId}-category`} className="text-xs text-text-muted font-bold uppercase ml-1">
               Categoria
             </label>
             <div className="relative mt-1">
               <select
                 required
-                value={formData.categoryId}
+                id={`${fieldId}-category`}
+                value={categoryId}
                 onChange={(e) =>
                   setFormData({ ...formData, categoryId: e.target.value })
                 }
                 className="w-full bg-bg-base border border-border-divider rounded-xl py-3 px-4 text-text-main appearance-none focus:outline-none focus:border-purple-500 cursor-pointer text-sm"
               >
                 <option value="" disabled>
-                  Selecione
+                  {expenses.length ? "Selecione" : "Sem categoria de despesa"}
                 </option>
-                {categories.map((cat) => (
+                {expenses.map((cat) => (
                   <option key={cat.id} value={cat.id}>
                     {cat.name}
                   </option>
@@ -228,11 +277,12 @@ export function NewCardTransactionModal({
             </div>
           </div>
           <div>
-            <label className="text-xs text-text-muted font-bold uppercase ml-1">
+            <label htmlFor={`${fieldId}-installments`} className="text-xs text-text-muted font-bold uppercase ml-1">
               Parcelas
             </label>
             <div className="relative mt-1">
               <select
+                id={`${fieldId}-installments`}
                 value={formData.installments}
                 onChange={(e) =>
                   setFormData({ ...formData, installments: e.target.value })
@@ -254,7 +304,7 @@ export function NewCardTransactionModal({
         {/* BOTÃO FINAL - ROXO PARA INDICAR CRÉDITO */}
         <button
           type="submit"
-          disabled={isLoading}
+          disabled={isLoading || !cards.length || !categoryId}
           className="w-full mt-4 bg-purple-600 hover:bg-purple-500 text-white font-bold py-3.5 rounded-xl transition-all active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-purple-900/20"
         >
           {isLoading ? (

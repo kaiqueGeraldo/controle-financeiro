@@ -1,6 +1,7 @@
 "use client";
-import { monetaryAggregate } from "@/utils/monetaryAggregate";
-import { PrivacyBlur } from "@/components/ui/privacyBlur";
+
+import { ArchivedAccountsHelp } from "@/components/screens/accounts/archivedAccountsHelp";
+import { activeAccountTotals } from "@/utils/activeAccountTotals";
 
 import { EditAccountModal } from "@/components/forms/editAccountModal";
 import { ReorderModal } from "@/components/forms/reorderModal";
@@ -16,8 +17,6 @@ import { useInvestments } from "@/hooks/useInvestments";
 import { useUser } from "@/hooks/useUser";
 import { accountService } from "@/services/accountService";
 import { Account } from "@/types";
-import {formatCurrency} from "@/utils/format";
-import {formatCalendarDate} from "@/utils/date";
 import {
   ArrowUpDown,
   Banknote,
@@ -34,7 +33,7 @@ export default function AccountsScreen() {
   const router = useRouter();
   const { user } = useUser();
   const { refreshDashboard } = useDashboard();
-  const { accounts, accountPosition, isLoading, saldoTotal, error, refresh } = useFinanceData();
+  const { accounts, accountPosition, isLoading, error, refresh } = useFinanceData();
   const { openManageAccount } = useAccountModals();
   const [accountToDelete, setAccountToDelete] = useState<string | null>(null);
   const [accountToEdit, setAccountToEdit] = useState<Account | null>(null);
@@ -42,9 +41,7 @@ export default function AccountsScreen() {
   const [isReorderOpen, setIsReorderOpen] = useState(false);
   const toast = useToast();
 
-  const totalCorrente = !accountPosition || accountPosition.outsideSupportedRange ? null : Number(accountPosition.checkingBalance);
-
-  const total = saldoTotal===null||totalInvestido===null ? null : monetaryAggregate([saldoTotal,totalInvestido]);
+  const { checking: totalCorrente, total } = activeAccountTotals(accountPosition, totalInvestido);
 
   if (!isLoading && error) {
     return (
@@ -93,16 +90,6 @@ export default function AccountsScreen() {
 
       {/* CONTEÚDO */}
       <main className="px-6 md:px-8 max-w-5xl mx-auto mt-6">
-        {accountPosition && <p className="mb-4 text-sm text-text-muted">
-          Posição atual em {formatCalendarDate(accountPosition.asOfDate)}: inclui contas arquivadas. {accountPosition.outsideSupportedRange
-            ? "Agregado fora da faixa monetária suportada; posição indisponível nesta tela."
-            : <>Saldo em contas arquivadas: <PrivacyBlur className="inline-flex">{formatCurrency(Number(accountPosition.archivedBalance))}</PrivacyBlur>.</>}
-        </p>}
-        {accountPosition?.accounts.some(a => a.isArchived) && <section aria-label="Posição de contas arquivadas" className="mb-4 space-y-2 text-sm">
-          {accountPosition.accounts.filter(a => a.isArchived).map(a => <p key={a.id}>
-            {a.name} · Arquivada · <PrivacyBlur className="inline-flex">{formatCurrency(a.balance)}</PrivacyBlur>
-          </p>)}
-        </section>}
         {/* RESUMO */}
         <AccountsSummary
           total={total}
@@ -111,10 +98,11 @@ export default function AccountsScreen() {
           valuationComplete={valuationComplete}
         />
 
-        <div className="mb-4 flex items-center justify-between">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-bold text-text-muted uppercase tracking-wider">
             Contas Ativas
           </h2>
+          <ArchivedAccountsHelp position={accountPosition} />
         </div>
 
         {/* GRID DE CONTAS */}
@@ -153,24 +141,28 @@ export default function AccountsScreen() {
 
       {/* Modal de Exclusão de Conta */}
       <ConfirmationModal
+        blockCloseWhileSaving
         isOpen={!!accountToDelete}
         onClose={() => setAccountToDelete(null)}
         title="Arquivar Conta"
-        message="O saldo e o histórico continuam na posição financeira. A conta deixa de estar disponível para novos lançamentos."
+        message="A conta sai dos totais ativos e deixa de aceitar novos lançamentos. O saldo e o histórico ficam preservados."
         confirmText="Arquivar Conta"
         confirmColor="bg-rose-600 hover:bg-rose-700 text-white"
         onConfirm={async () => {
           if (accountToDelete) {
             try {
-              await accountService.delete(accountToDelete);
+              await accountService.setArchived(accountToDelete, true);
+              toast.success("Conta arquivada. Para reativar, acesse Configurações → Itens arquivados.");
               setAccountToDelete(null);
               refresh();
               refreshDashboard(true);
             } catch (error: unknown) {
+              void refresh();
+              setAccountToDelete(null);
               toast.error(
                 error instanceof Error
                   ? error.message
-                  : "Erro ao excluir conta.",
+                  : "Não foi possível confirmar o arquivamento. Confira a lista.",
               );
             }
           }

@@ -15,13 +15,13 @@ public class CacheInvalidationListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @CacheEvict(value = "annualSummary", key = "#event.userId() + '-' + #event.year()")
     public void onFinancialDataChanged(UserFinancialDataChangedEvent event) {
-        log.debug("Invalidação de cache executada para o usuário {} no ano {}", event.userId(), event.year());
+        log.debug("Cache financeiro invalidado após alteração.");
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @CacheEvict(value = "annualSummary", allEntries = true)
     public void onFinancialDataDeleted(UserFinancialDataDeletedEvent event) {
         // Preserve existing full eviction on account removal, now only after a successful commit.
-        log.debug("Cache financeiro invalidado após exclusão do usuário {}",event.userId());
+        log.debug("Cache financeiro invalidado após exclusão.");
     }
 }

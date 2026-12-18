@@ -3,7 +3,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { NewTransactionModal } from "@/components/forms/newTransactionModal";
 import { ApiError } from "@/services/api";
 import { transactionService } from "@/services/transactionService";
-const session = vi.hoisted(() => ({ user: { id: "owner-A" } }));
+const session = vi.hoisted((): { user: { id: string; privacyMode?: boolean } } => ({ user: { id: "owner-A" } }));
 vi.mock("@/hooks/useUser", () => ({ useUser: () => session }));
 vi.mock("@/components/ui/modal", () => ({ Modal: ({ children, isOpen }: { children: React.ReactNode; isOpen: boolean }) => isOpen ? <div>{children}</div> : null }));
 vi.mock("@/contexts/toastContext", () => ({ useToast: () => ({ error: vi.fn() }) }));
@@ -88,13 +88,17 @@ test("owner switch suppresses late success and leaves A intent untouched; B neve
   session.user = { id: "owner-A" }; view.rerender(<NewTransactionModal {...props} isOpen />);
   await waitFor(() => expect((view.getByText("Repetir a mesma intenção") as HTMLButtonElement).disabled).toBe(false));
 });
-test("storage unavailable prevents POST; corrupted saved payload cannot be silently discarded", async () => {
+test.each([false, true, undefined])("storage unavailable prevents POST; corrupted saved payload cannot be silently discarded (privacy %s)", async privacyMode => {
+  session.user.privacyMode = privacyMode;
   const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
   const view = form(); await submit(view); expect(transactionService.create).not.toHaveBeenCalled();
   write.mockRestore(); view.unmount();
   sessionStorage.setItem("cf-creation:v1:owner-A:TRANSACTION_CREATE", '{"version":999}');
   const corrupt = form(); await submit(corrupt); expect(transactionService.create).not.toHaveBeenCalled();
-  expect(corrupt.getByRole("alert").textContent).toContain("Confira o histórico");
+  const message = corrupt.getByRole("alert").textContent;
+  if (privacyMode === false) expect(message).toContain("Confira o histórico");
+  else expect(message).toBe("Não foi possível concluir a operação. Detalhes ocultos por privacidade.");
+  expect(sessionStorage.getItem("cf-creation:v1:owner-A:TRANSACTION_CREATE")).toBe('{"version":999}');
 });
 test("definitive initial rejection permits correcting the draft with a new identity", async () => {
   vi.mocked(transactionService.create).mockRejectedValueOnce(new ApiError("Validation", 400));

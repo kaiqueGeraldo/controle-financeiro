@@ -212,7 +212,7 @@ class IntegratedMilestoneReviewTest extends PostgresIntegrationTest {
         mvc.perform(get("/transactions/summary?month=9&year=2026").header("Authorization","Bearer "+tokens.generateToken(u)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.observed.entries").value("999999999999.99"));
         try(var book=new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(transactions.exportToExcel(u,9,2026,null,null)))) {
-            BigDecimal cell=new BigDecimal(book.getSheetAt(0).getRow(2).getCell(2).getStringCellValue());
+            BigDecimal cell=new BigDecimal(book.getSheet("Dados completos").getRow(2).getCell(2).getStringCellValue());
             assertThat(cell).isEqualByComparingTo("999999999999.99");
         }
     }

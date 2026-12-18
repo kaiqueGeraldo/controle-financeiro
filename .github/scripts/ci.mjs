@@ -13,7 +13,7 @@ import {backendSelection} from './suites.mjs';
 import {sanitizeText} from './sanitize.mjs';
 import {spawnOwned} from './owned-process.mjs';
 import {cancellation} from './cancellation.mjs';
-import {decision as zoomDecision,label as zoomLabel,deferred as zoomDeferred,verifyDirectory,browserCases} from './zoom-coverage.mjs';
+import {decision as zoomDecision,label as zoomLabel,deferred as zoomDeferred,verifyDirectory,browserCases,identity} from './zoom-coverage.mjs';
 
 export const sanE2DiagnosticGrep='SAN-E2-visual motivo de indisponibilidade legível em 360, 768 e 1440$';
 export function directedBrowserSelection(selection,target='pair'){
@@ -68,6 +68,37 @@ export function componentSummary(vitest,root){
     })),
   };
 }
+// Keep the expected journeys independent of Playwright discovery and grep.
+// The CF032 config uses the unnamed default project. Review changes to these
+// titles together with journeys.spec.ts so omissions cannot pass silently.
+export const financialTitles = Object.freeze({
+  A: ['A cadastro, rascunho, aplicação E01, recibo e releitura'],
+  B: ['B uso diário pela UI, reconciliação, reload e logout/login'],
+  C: ['C relatório e XLSX real com datas, origens, estados e totais independentes'],
+  E: ['E legado conserva proveniência, UNKNOWN e complemento sem histórico fictício'],
+  E2: ['E2 fonte legada incerta bloqueia nova destinação também no uso cotidiano'],
+  F: ['F contas a receber: baixas parciais, calendário e persistência'],
+  G: ['G resposta perdida após commit SQL, recuperação e replay de efeito único'],
+  H: ['H dois usuários intercalados, ownership, exportação e troca de sessão'],
+  K: ['K limite disponível das telas concilia principal corrente e parcelas futuras'],
+  L: ['L investimento válido sem identificador continua identificável pelo nome'],
+  T0: ['Calendar America/Sao_Paulo','T0 prazo e hábito em America/Sao_Paulo'],
+  T1: ['Calendar UTC','T1 prazo e hábito em UTC'],
+  T2: ['Calendar Pacific/Kiritimati','T2 prazo e hábito em Pacific/Kiritimati'],
+});
+export function requireFinancialJourneys(cases,suite='smoke',reportRoot,front){
+  if(!['smoke','expanded'].includes(suite))throw new Error('Unknown financial suite');
+  const codes=suite==='expanded'?Object.keys(financialTitles):['A','B','G','H','K','L'];
+  const expectedFile=fs.realpathSync.native(path.join(front,'tests','cf032','journeys.spec.ts'));
+  const missing=new Set(codes.map(code=>identity({project:'',file:expectedFile,titles:financialTitles[code]})));
+  for(const item of cases){
+    const file=fs.realpathSync.native(path.resolve(reportRoot,item.file));
+    if(!missing.delete(identity({...item,file})))throw new Error('Unexpected or duplicate financial journey');
+    if(item.expectedStatus!=='passed'||item.status!=='expected'||item.results.length!==1||
+       item.results[0].status!=='passed'||item.results[0].retry!==0)throw new Error('Financial journey did not pass on first attempt');
+  }
+  if(missing.size)throw new Error('Missing mandatory financial journey');
+}
 export function financialEvidence(report,directory){
   const root=fs.realpathSync.native(directory);
   const cases=browserCases(report).map(({project,file,titles,test})=>({
@@ -83,14 +114,21 @@ export function financialEvidence(report,directory){
 }
 const safe=text=>{try{return sanitizeText(text);}catch{return 'Diagnostic withheld: sanitization failed';}};
 
+export function requireGate(record,name,digest,suite){
+  if(record.status!=='passed'||record.source!==digest||
+     (name!=='frontend'&&record.suite!==suite))throw new Error(`Missing current ${name} gate`);
+}
+
 async function main(){
+  const suite=process.env.CF034_SUITE??'smoke';
+  if(!['smoke','expanded'].includes(suite))throw new Error('Unknown CI suite');
   const [stage='all',rootArg,outArg]=process.argv.slice(2);
   if(!['all','remaining','frontend','backend','windows-native','e2e','package','diagnose'].includes(stage)||!rootArg||!outArg)throw new Error('Usage: node .github/scripts/ci.mjs <all|remaining|frontend|backend|windows-native|e2e|package> <isolated-root> <new-output-dir>');
   const root=physicalPath(rootArg),out=freshOutput(root,outArg);
   const control=cancellation(out);
   const source=sourceFor(root),front=path.join(root,'controle-financeiro-frontend'),back=path.join(root,'controle-financeiro-backend');
   const report={source:{commit:source.commit,digest:source.digest,originalTreeChanges:source.originalTreeChanges},node:process.version,platform:process.platform,stage,started:new Date().toISOString(),steps:[],status:'running'};
-  const zoomContext=process.env.CF034_SUITE==='expanded'?{candidate:source.commit,digest:source.digest,runId:control.runId,decisionSha:hash(fs.readFileSync(path.join(root,'docs/sdd/decisoes/005-excecao-temporaria-zoom-expanded.md')))}:null;
+  const zoomContext=process.env.CF034_SUITE==='expanded'?{candidate:source.commit,digest:source.digest,runId:control.runId,decisionSha:hash(fs.readFileSync(path.join(root,'.github/scripts/zoom-coverage.mjs')))}:null;
   if(zoomContext)report.zoomException={decision:zoomDecision,label:zoomLabel,deferred:zoomDeferred,context:zoomContext,status:'pending verification; not full visual acceptance'};
   const ci=process.env.GITHUB_ACTIONS==='true'?{repository:process.env.GITHUB_REPOSITORY,workflow:process.env.GITHUB_WORKFLOW,runId:process.env.GITHUB_RUN_ID,attempt:process.env.GITHUB_RUN_ATTEMPT,job:process.env.GITHUB_JOB,event:process.env.GITHUB_EVENT_NAME,ref:process.env.GITHUB_REF,headRef:process.env.GITHUB_HEAD_REF,baseRef:process.env.GITHUB_BASE_REF,checkoutSha:source.commit,runnerOS:process.env.RUNNER_OS,runnerArch:process.env.RUNNER_ARCH}:null;
   report.ci=ci;
@@ -174,18 +212,18 @@ async function main(){
     if(scope==='platform-only'||scope==='diagnostic')return;
     const jars=fs.readdirSync(path.join(back,'target')).filter(f=>f.endsWith('.jar'));
     if(jars.length!==1)throw new Error('Verify must produce exactly one executable JAR');
-    writeJson(path.join(root,'.ci-backend.json'),{source:source.digest,status:'passed',counts:report.backend,jar:jars[0],jarSha256:hash(fs.readFileSync(path.join(back,'target',jars[0])))});
+    writeJson(path.join(root,'.ci-backend.json'),{source:source.digest,suite,status:'passed',counts:report.backend,jar:jars[0],jarSha256:hash(fs.readFileSync(path.join(back,'target',jars[0])))});
   }
   async function windowsNative(){
     if(process.platform!=='win32')throw new Error('windows-native requires a real Windows controller and local Windows JVM');
     await backend('platform-only');
   }
-  function prerequisite(name){const record=JSON.parse(fs.readFileSync(path.join(root,`.ci-${name}.json`)));if(record.status!=='passed'||record.source!==source.digest)throw new Error(`Missing current ${name} gate`);}
+  function prerequisite(name){const record=JSON.parse(fs.readFileSync(path.join(root,`.ci-${name}.json`)));requireGate(record,name,source.digest,suite);}
   async function e2e(){
     invalidate(['e2e']);
     prerequisite('frontend');prerequisite('backend');
     const runtime=path.join(out,'e2e-runtime');fs.mkdirSync(runtime);fs.symlinkSync(front,path.join(runtime,'frontend'),process.platform==='win32'?'junction':'dir');
-    fs.copyFileSync(path.join(root,'tasks/evidencias/CF-028/examples.json'),path.join(runtime,'e01.json'));
+    fs.copyFileSync(path.join(root,'controle-financeiro-frontend/tests/fixtures/onboarding/examples.json'),path.join(runtime,'e01.json'));
     const evidence=path.join(out,'browser');fs.mkdirSync(evidence);
     Object.assign(env,{CF032_RUNTIME:runtime,CF032_REPO:root,CF032_EVIDENCE:evidence,CF032_HEAD:source.commit,CF032_GREP:process.env.CF034_SUITE==='expanded'?'':'A cadastro|B uso diário|G resposta perdida|H dois usuários|K limite disponível|L investimento válido'});
     try{await maven('e2e',['-Duser.timezone=UTC','-Dspring.test.context.cache.maxSize=4','-Dtest=FinancialJourneyPostgresE2E','-Dsurefire.failIfNoSpecifiedTests=true',`-Dcf034.reportsDirectory=${path.join(out,'e2e-surefire')}`,'test']);}
@@ -194,10 +232,11 @@ async function main(){
     const playwright=JSON.parse(fs.readFileSync(path.join(evidence,'playwright.json')));
     report.browser=requireCounts({tests:playwright.stats.expected,failures:playwright.stats.unexpected,errors:playwright.errors?.length??0,skipped:playwright.stats.skipped},'browser');
     report.financialEvidence=financialEvidence(playwright,evidence);
+    requireFinancialJourneys(report.financialEvidence.cases,process.env.CF034_SUITE,playwright.config.rootDir,front);
     report.financialDiagnostics=requireWrapperDiagnostics(out,{selected:[wrapperDefinitions.FinancialJourneyPostgresE2E.qualified]},source,ci);
     if(playwright.stats.flaky)throw new Error('Flaky E2E is not approval');
     if(process.env.CF034_SUITE!=='expanded'&&report.browser.tests!==6)throw new Error('All six mandatory browser journeys must run');
-    writeJson(path.join(root,'.ci-e2e.json'),{source:source.digest,status:'passed',counts:report.browser});
+    writeJson(path.join(root,'.ci-e2e.json'),{source:source.digest,suite,status:'passed',counts:report.browser});
   }
   async function packageArtifact(){
     for(const name of ['frontend','backend','e2e'])prerequisite(name);

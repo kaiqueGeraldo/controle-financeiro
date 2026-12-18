@@ -72,7 +72,7 @@ public class GoalService {
     @Transactional
     public GoalResponseDTO create(CreateGoalDTO data, User user) {
         inventoryGuard.writer(user.getId());
-        log.info("Criando nova meta: {}", data.title());
+        log.info("Criando meta.");
         Goal goal = new Goal();
         if(data.type()==GoalType.MONETARY)requireMoney(data.targetValue());
         goal.setTitle(data.title());
@@ -135,7 +135,7 @@ public class GoalService {
     public void addValue(UUID goalId, GoalDepositDTO data, User user) {
         if(data.accountId()!=null || data.investmentId()!=null)inventoryGuard.capacity(user.getId());
         else inventoryGuard.writer(user.getId());
-        log.info("Registrando progresso/destinação na meta ID: {}. Valor: {}", goalId, data.amount());
+        log.info("Registrando progresso na meta.");
         ZonedDateTime now = ZonedDateTime.now(clock);
         LocalDate today = now.toLocalDate();
 
@@ -190,7 +190,7 @@ public class GoalService {
         if (allocation != null) history.setAllocationId(allocation.getId());
         historyRepository.save(history);
 
-        log.info("Aporte na meta concluído com sucesso. Novo saldo da meta: {}", goal.getCurrentValue());
+        log.info("Aporte na meta concluído com sucesso.");
         eventPublisher.publishEvent(new UserFinancialDataChangedEvent(user.getId(), today.getYear()));
     }
 

@@ -1,3 +1,4 @@
+import { beginPageExit } from "@/utils/pageMotion";
 import {
   CalendarDays,
   Coins,
@@ -27,11 +28,6 @@ export function SidebarNavLinks() {
       icon: <Landmark className="w-5 h-5" />,
       text: "Minhas Contas",
       link: "/contas",
-    },
-    {
-      icon: <ListTodo className="w-5 h-5" />,
-      text: "Configuração inicial",
-      link: "/onboarding",
     },
     {
       icon: <ScrollText className="w-5 h-5" />,
@@ -77,7 +73,9 @@ export function SidebarNavLinks() {
         return (
           <Link
             key={index}
+            aria-current={isActive ? "page" : undefined}
             href={item.link}
+            onNavigate={isActive ? undefined : beginPageExit}
             onClick={() => setSidebarOpen(false)}
             className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 group ${
               isActive

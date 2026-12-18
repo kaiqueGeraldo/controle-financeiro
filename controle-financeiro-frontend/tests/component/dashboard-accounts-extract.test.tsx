@@ -22,7 +22,7 @@ vi.mock("@/hooks/useFinanceData", () => ({ useFinanceData: () => fixture.finance
 vi.mock("@/hooks/useExtract", () => ({ useExtract: () => fixture.extract }));
 vi.mock("@/hooks/useDashboard", () => ({ useDashboard: () => fixture.dashboard }));
 vi.mock("@/hooks/useCards", () => ({
-  useCards: () => ({ cards: [], isLoading: false, error: null, refreshAll: fixture.retryCards }),
+  useCards: () => ({ activeCards: [], summary: { totalInvoice: 0 }, isLoading: false, error: null, refreshAll: fixture.retryCards }),
 }));
 vi.mock("@/hooks/useGoals", () => ({
   useGoals: () => ({ goals: [], isLoading: false, error: null, refreshGoals: fixture.retryGoals }),
@@ -68,6 +68,7 @@ describe("CF-012: estados de leitura nas telas financeiras", () => {
 
   test("falha de extrato não se passa por saldo do período vazio e retry é acionável", () => {
     fixture.extract = {
+      accounts: [],
       isInitialLoading: false,
       error: new Error("503 sintético"),
       retry: fixture.retryExtract,

@@ -27,15 +27,12 @@ import com.controlefinanceiro.api.domain.temporal.TimeOrigin;
 import com.controlefinanceiro.api.domain.user.User;
 import com.controlefinanceiro.api.service.exception.BusinessRuleException;
 import com.controlefinanceiro.api.service.exception.ResourceNotFoundException;
+import com.controlefinanceiro.api.service.exception.TransactionCreateReferenceNotFoundException;
 import com.controlefinanceiro.api.utils.DateUtil;
 import com.controlefinanceiro.api.service.intent.FinancialIntents;
 import com.controlefinanceiro.api.service.intent.IntentFingerprint;
 import jakarta.persistence.EntityManager;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.poi.ss.usermodel.*;
-import org.apache.poi.xssf.streaming.SXSSFSheet;
-import org.apache.poi.xssf.streaming.SXSSFWorkbook;
-import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
@@ -43,7 +40,6 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -98,8 +94,13 @@ public class TransactionService {
         return result;
     }
 
+    private ResourceNotFoundException missingReference(UUID operationId, String legacyMessage) {
+        return operationId == null ? new ResourceNotFoundException(legacyMessage)
+                : new TransactionCreateReferenceNotFoundException();
+    }
+
     private TransactionResponseDTO createOnce(CreateTransactionDTO data, User user) {
-        log.info("Criando transação: Tipo={}, Valor={}, ContaID={}", data.type(), data.amount(), data.accountId());
+        log.info("Criando transação.");
 
         validatePositiveMoney(data.amount(), "valor");
         if (data.type() == TransactionType.TRANSFER) {
@@ -110,9 +111,9 @@ public class TransactionService {
         }
 
         Account account = accountRepository.findOwnedForAllocation(data.accountId(), user.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("Conta não encontrada"));
+                .orElseThrow(() -> missingReference(data.operationId(), "Conta não encontrada"));
         requireActive(account);
-        Category category = findOwnedCategory(data.categoryId(), user, data.type());
+        Category category = findOwnedCategory(data.categoryId(), user, data.type(), data.operationId());
         ZonedDateTime now = ZonedDateTime.now(clock);
         Transaction transaction = newTransaction(
                 data.description(), data.amount(), data.date(), data.time(), data.type(),
@@ -122,20 +123,20 @@ public class TransactionService {
 
         if (transaction.isPaid()) {
             applyTransactionBalance(transaction, account);
-            log.info("Saldo atualizado na conta {}. Novo saldo: {}", account.getId(), account.getBalance());
+            log.info("Saldo atualizado.");
         }
 
         Transaction saved = repository.saveAndFlush(transaction);
         publishChanged(user.getId(), saved.getDate().getYear());
 
-        log.info("Transação salva com sucesso: ID {}", saved.getId());
+        log.info("Transação salva com sucesso.");
         return new TransactionResponseDTO(saved);
     }
 
     @Transactional
     public TransactionResponseDTO update(UUID id, UpdateTransactionDTO data, User user) {
         inventoryGuard.writer(user.getId());
-        log.info("Atualizando transação ID {}", id);
+        log.info("Atualizando transação.");
 
         Transaction transaction = lockLedger(id, data.accountId(), user);
 
@@ -256,7 +257,7 @@ public class TransactionService {
     @Transactional
     public void delete(UUID id, User user) {
         inventoryGuard.writer(user.getId());
-        log.info("Solicitação de exclusão da transação ID {}", id);
+        log.info("Solicitação de exclusão de transação.");
 
         var candidate = repository.findOwnedSource(id, user.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Transação não encontrada"));
@@ -637,7 +638,7 @@ public class TransactionService {
         }
 
         if (data.categoryId() != null) {
-            Category novaCategoria = findOwnedCategory(data.categoryId(), user, t.getType());
+            Category novaCategoria = findOwnedCategory(data.categoryId(), user, t.getType(), null);
             t.setCategory(novaCategoria);
         }
 
@@ -672,21 +673,21 @@ public class TransactionService {
         orderedIds.sort(Comparator.naturalOrder());
         List<Account> lockedAccounts = accountRepository.findAllByIdForTransfer(orderedIds, user.getId());
         if (lockedAccounts.size() != 2) {
-            throw new ResourceNotFoundException("Conta de origem ou destino não encontrada");
+            throw missingReference(data.operationId(), "Conta de origem ou destino não encontrada");
         }
 
         Account source = lockedAccounts.stream()
                 .filter(account -> account.getId().equals(data.accountId()))
                 .findFirst()
-                .orElseThrow(() -> new ResourceNotFoundException("Conta de origem não encontrada"));
+                .orElseThrow(() -> missingReference(data.operationId(), "Conta de origem não encontrada"));
         Account destination = lockedAccounts.stream()
                 .filter(account -> account.getId().equals(destinationId))
                 .findFirst()
-                .orElseThrow(() -> new ResourceNotFoundException("Conta destino não encontrada"));
+                .orElseThrow(() -> missingReference(data.operationId(), "Conta destino não encontrada"));
 
         if (!source.getUser().getId().equals(user.getId())
                 || !destination.getUser().getId().equals(user.getId())) {
-            throw new ResourceNotFoundException("Conta de origem ou destino não encontrada");
+            throw missingReference(data.operationId(), "Conta de origem ou destino não encontrada");
         }
         requireActive(source);
         requireActive(destination);
@@ -749,8 +750,7 @@ public class TransactionService {
             throw new BusinessRuleException("Esta transação já foi estornada ou não está liquidada.");
         }
 
-        log.info("Estornando impacto financeiro da transação {} na conta {}",
-                original.getId(), original.getAccount().getId());
+        log.info("Estornando impacto financeiro da transação.");
         reverseTransactionBalance(original, original.getAccount());
         original.markReversed();
 
@@ -889,12 +889,12 @@ public class TransactionService {
         return transaction;
     }
 
-    private Category findOwnedCategory(UUID categoryId, User user, TransactionType type) {
+    private Category findOwnedCategory(UUID categoryId, User user, TransactionType type, UUID createOperationId) {
         if (categoryId == null) {
             return null;
         }
         Category category = categoryRepository.findByIdAndUserId(categoryId, user.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("Categoria não encontrada"));
+                .orElseThrow(() -> missingReference(createOperationId, "Categoria não encontrada"));
         if (category.getType() != type) {
             throw new BusinessRuleException("A categoria não corresponde ao tipo da transação.");
         }
@@ -959,6 +959,11 @@ public class TransactionService {
         }
         LocalDate firstDay = LocalDate.of(year, month, 1);
         LocalDate lastDay = firstDay.withDayOfMonth(firstDay.lengthOfMonth());
+        return cashForPeriod(user, firstDay, lastDay, type, accountId);
+    }
+
+    private CashSummaryDTO cashForPeriod(User user, LocalDate firstDay, LocalDate lastDay,
+                                         TransactionType type, UUID accountId) {
         BigDecimal entries = BigDecimal.ZERO;
         BigDecimal exits = BigDecimal.ZERO;
         for (Object[] row : repository.sumCashByPeriod(user.getId(), firstDay, lastDay, type, accountId)) {
@@ -978,7 +983,7 @@ public class TransactionService {
     @Transactional(readOnly=true, isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public byte[] exportToExcel(User user, Integer month, Integer year,
                                 TransactionType type, UUID accountId) {
-        log.info("Gerando Excel em lotes para o usuário {}", user.getEmail());
+        log.info("Gerando extrato em lotes.");
 
         if ((month == null) != (year == null)) {
             throw new BusinessRuleException("Mês e ano devem ser informados juntos.");
@@ -987,44 +992,17 @@ public class TransactionService {
         LocalDate endDate = month == null ? LocalDate.of(9999, 12, 31)
                 : startDate.withDayOfMonth(startDate.lengthOfMonth());
 
-        try (SXSSFWorkbook workbook = new SXSSFWorkbook(100); // Mantém apenas 100 linhas em memória
-             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-
-            SXSSFSheet sheet = workbook.createSheet("Extrato Financeiro");
-            sheet.trackAllColumnsForAutoSizing();
-
-            // --- 1. CRIANDO OS ESTILOS VISUAIS ---
-            CellStyle headerStyle = workbook.createCellStyle();
-            Font headerFont = workbook.createFont();
-            headerFont.setBold(true);
-            headerFont.setColor(IndexedColors.WHITE.getIndex());
-            headerStyle.setFont(headerFont);
-            headerStyle.setFillForegroundColor(IndexedColors.DARK_TEAL.getIndex());
-            headerStyle.setFillPattern(FillPatternType.SOLID_FOREGROUND);
-
-            CellStyle titleStyle = workbook.createCellStyle();
-            Font titleFont = workbook.createFont();
-            titleFont.setBold(true);
-            titleFont.setFontHeightInPoints((short) 14);
-            titleStyle.setFont(titleFont);
-
-            CellStyle currencyStyle = workbook.createCellStyle();
-            DataFormat format = workbook.createDataFormat();
-            currencyStyle.setDataFormat(format.getFormat("R$ #,##0.00"));
-
-            CellStyle incomeStyle = workbook.createCellStyle();
-            Font incomeFont = workbook.createFont();
-            incomeFont.setColor(IndexedColors.GREEN.getIndex());
-            incomeFont.setBold(true);
-            incomeStyle.setFont(incomeFont);
-
-            CellStyle expenseStyle = workbook.createCellStyle();
-            Font expenseFont = workbook.createFont();
-            expenseFont.setColor(IndexedColors.RED.getIndex());
-            expenseFont.setBold(true);
-            expenseStyle.setFont(expenseFont);
-
-            // --- 2. BUSCANDO TOTAIS DIRETAMENTE NO BANCO ---
+        boolean includeCards = accountId == null && (type == null || type == TransactionType.EXPENSE);
+        String period = month == null ? "Todo o histórico"
+                : startDate.format(DateTimeFormatter.ofPattern("MMMM 'de' uuuu", java.util.Locale.forLanguageTag("pt-BR")));
+        String scope = (accountId == null ? "Todas as contas" : accountRepository.findByIdAndUserId(accountId, user.getId())
+                .map(Account::getName).orElse("Conta selecionada"))
+                + "   •   " + (type == null ? "Todos os tipos" : switch(type) {
+                    case INCOME -> "Receitas";
+                    case EXPENSE -> "Despesas";
+                    case TRANSFER -> "Transferências";
+                }) + "   •   Posição em " + LocalDate.now(clock).format(DateTimeFormatter.ofPattern("dd/MM/uuuu"));
+        try {
             DashboardService.PeriodTotals totals = dashboardService.getPeriodTotals(
                     user, startDate, endDate, type, accountId);
             BigDecimal totalIncome = totals.income();
@@ -1034,211 +1012,109 @@ public class TransactionService {
             var coverage=coverageService.assess(user,startDate,endDate,type,accountId,true)
                     .withTotals(totalIncome,totalExpense,balance,totals.cardConsumption(),totals.investmentResult());
 
-            // --- 3. DESENHANDO O CABEÇALHO E RESUMO ---
-            Row rowTitle = sheet.createRow(0);
-            Cell cellTitle = rowTitle.createCell(0);
-            cellTitle.setCellValue("Relatório Financeiro - Controle Financeiro");
-            cellTitle.setCellStyle(titleStyle);
-            Row scope = sheet.createRow(1);
-            scope.createCell(0).setCellValue("Resultado gerencial: " + startDate + " a " + endDate
-                    + "; tipo=" + (type == null ? "todos" : type)
-                    + "; conta=" + (accountId == null ? "todas" : accountId)
-                    + ". Origens desconhecidas exigem reconciliação.");
-
-            Row rInc = sheet.createRow(2);
-            rInc.createCell(0).setCellValue("Receitas realizadas:");
-            Cell cInc = rInc.createCell(1);
-            writeCoveredTotal(cInc,rInc.createCell(2),totalIncome,coverage);
-            cInc.setCellStyle(currencyStyle);
-
-            Row rExp = sheet.createRow(3);
-            rExp.createCell(0).setCellValue("Consumo e encargos (inclui cartão):");
-            Cell cExp = rExp.createCell(1);
-            writeCoveredTotal(cExp,rExp.createCell(2),totalExpense,coverage);
-            cExp.setCellStyle(currencyStyle);
-
-            Row rBal = sheet.createRow(4);
-            rBal.createCell(0).setCellValue("Resultado gerencial (não saldo bancário):");
-            Cell cBal = rBal.createCell(1);
-            writeCoveredTotal(cBal,rBal.createCell(2),balance,coverage);
-            cBal.setCellStyle(currencyStyle);
-            Row rCard = sheet.createRow(5);
-            rCard.createCell(0).setCellValue("Deste total, consumo líquido no cartão:");
-            Cell cCard = rCard.createCell(1);
-            writeCoveredTotal(cCard,rCard.createCell(2),totals.cardConsumption(),coverage);
-            cCard.setCellStyle(currencyStyle);
-            Row rInvestment = sheet.createRow(6);
-            rInvestment.createCell(0).setCellValue("Resultado realizado de investimentos:");
-            Cell cInvestment = rInvestment.createCell(1);
-            writeCoveredTotal(cInvestment,rInvestment.createCell(2),totals.investmentResult(),coverage);
-            cInvestment.setCellStyle(currencyStyle);
-            scope.createCell(1).setCellValue("Total completo / indisponibilidade");
-            scope.createCell(2).setCellValue("Subtotal observado (decimal exato; não indica cobertura)");
-            var coverageSheet=workbook.createSheet("Cobertura");
-            coverageSheet.createRow(0).createCell(0).setCellValue("Cobertura: "+coverage.state());
-            coverageSheet.createRow(1).createCell(0).setCellValue(coverage.reason());
-            coverageSheet.createRow(2).createCell(0).setCellValue("Solicitado: "+startDate+" a "+endDate);
-            coverageSheet.createRow(3).createCell(0).setCellValue("Base conhecida: "+coverage.knownFrom()+"; referência: "+coverage.knownThrough());
-            coverageSheet.createRow(4).createCell(0).setCellValue("Fontes/fatos desconhecidos: "+coverage.unknownSources());
-            coverageSheet.createRow(5).createCell(0).setCellValue("Totais indisponíveis também quando ultrapassam 999999999999.99; coluna C preserva o observado.");
-            coverageSheet.setColumnWidth(0,24000);
-
-            // --- 4. CABEÇALHO DA TABELA ---
-            int rowIdx = 7;
-            Row header = sheet.createRow(rowIdx++);
-            String[] columns = {"Data", "Hora", "Descrição", "Categoria", "Conta", "Tipo", "Valor bruto do fato", "Status", "Origem", "Receita no resultado", "Despesa no resultado", "Caixa líquido do fato", "Efeito assinado no caixa"};
-            for (int i = 0; i < columns.length; i++) {
-                Cell cell = header.createCell(i);
-                cell.setCellValue(columns[i]);
-                cell.setCellStyle(headerStyle);
+            var cash = cashForPeriod(user, startDate, endDate, type, accountId);
+            try (var report = new FinancialWorkbook(cash, coverage, period, scope, accountId == null, includeCards)) {
+                report.financials(coverage, totals, balance, scope);
+                writeMovements(report, user, month, startDate, endDate, type, accountId);
+                if (includeCards) writeCardActivity(report, user, startDate, endDate);
+                return report.finish();
             }
-
-            // --- 5. PROCESSAMENTO DE DADOS EM CHUNKS ---
-            int pageNumber = 0;
-            int pageSize = 500;
-            Page<Transaction> pageData;
-
-            DateTimeFormatter dateFmt = DateTimeFormatter.ofPattern("dd/MM/yyyy");
-            DateTimeFormatter timeFmt = DateTimeFormatter.ofPattern("HH:mm:ss");
-
-            do {
-                pageData = month == null && type == null && accountId == null
-                        ? repository.findAllByUserIdWithDetails(user.getId(),
-                                org.springframework.data.domain.PageRequest.of(pageNumber, pageSize))
-                        : repository.findFilteredByUserId(user.getId(), startDate, endDate,
-                                type, accountId, org.springframework.data.domain.PageRequest.of(pageNumber, pageSize));
-
-                // Consulta em lote: o estorno herda a classificação gerencial da origem.
-                Map<UUID, Transaction> originals = new HashMap<>();
-                List<UUID> reversalIds = pageData.getContent().stream()
-                        .map(t -> t.getOrigin() == TransactionOrigin.REVERSAL ? t.getReversalOfId()
-                                : t.getOrigin() == TransactionOrigin.CORRECTION ? t.getCorrectionOfId() : null)
-                        .filter(java.util.Objects::nonNull).distinct().toList();
-                if (!reversalIds.isEmpty()) {
-                    for (Transaction original : repository.findAllById(reversalIds)) {
-                        if (original.getUser().getId().equals(user.getId())) originals.put(original.getId(), original);
-                    }
-                }
-
-                for (Transaction t : pageData.getContent()) {
-                    TransactionResponseDTO dto = new TransactionResponseDTO(t);
-                    Row row = sheet.createRow(rowIdx++);
-
-                    row.createCell(0).setCellValue(dto.date() != null ? dto.date().format(dateFmt) : "");
-                    row.createCell(1).setCellValue(dto.time() != null ? dto.time().format(timeFmt) : "—");
-                    row.createCell(2).setCellValue(dto.description());
-                    row.createCell(3).setCellValue(dto.categoryName() != null ? dto.categoryName() : "Geral");
-                    row.createCell(4).setCellValue(dto.accountName() != null ? dto.accountName() : "-");
-
-                    Cell typeCell = row.createCell(5);
-                    boolean isIncome = dto.type() == TransactionType.INCOME;
-                    typeCell.setCellValue(t.getType() == TransactionType.TRANSFER ? "Transferência"
-                            : isIncome ? "Receita" : "Despesa");
-                    if (t.getType() != TransactionType.TRANSFER)
-                        typeCell.setCellStyle(isIncome ? incomeStyle : expenseStyle);
-
-                    Cell valCell = row.createCell(6);
-                    valCell.setCellValue(dto.amount().doubleValue());
-                    valCell.setCellStyle(currencyStyle);
-
-                    row.createCell(7).setCellValue(t.getStatus().name());
-                    row.createCell(8).setCellValue(t.getOrigin() == null ? "UNKNOWN" : t.getOrigin().name());
-                    row.createCell(11).setCellValue(dto.cashAmount().doubleValue());
-                    row.getCell(11).setCellStyle(currencyStyle);
-                    Cell cash = row.createCell(12);
-                    if (dto.cashDelta() == null) cash.setCellValue("Indisponível: direção histórica desconhecida");
-                    else cash.setCellValue(dto.cashDelta().doubleValue());
-                    cash.setCellStyle(currencyStyle);
-                    boolean compensation = t.getOrigin() == TransactionOrigin.REVERSAL || t.getOrigin() == TransactionOrigin.CORRECTION;
-                    Transaction original = t.getOrigin() == TransactionOrigin.REVERSAL ? originals.get(t.getReversalOfId())
-                            : t.getOrigin() == TransactionOrigin.CORRECTION ? originals.get(t.getCorrectionOfId()) : null;
-                    TransactionOrigin effectiveOrigin = compensation
-                            ? original == null ? null : original.getOrigin() : t.getOrigin();
-                    if (t.isRealized() && t.getType() != TransactionType.TRANSFER
-                            && (!compensation || original != null)
-                            && effectiveOrigin != TransactionOrigin.ACCOUNT_OPENING
-                            && effectiveOrigin != TransactionOrigin.INVOICE_PAYMENT
-                            && effectiveOrigin != TransactionOrigin.INVESTMENT_BUY
-                            && effectiveOrigin != TransactionOrigin.INVESTMENT_SELL) {
-                        BigDecimal reportAmount = t.getOrigin() == TransactionOrigin.REVERSAL
-                                ? t.getAmount().negate() : t.getAmount();
-                        Cell effect = row.createCell(t.getType() == TransactionType.INCOME ? 9 : 10);
-                        effect.setCellValue(reportAmount.doubleValue());
-                        effect.setCellStyle(currencyStyle);
-                    }
-                }
-
-                pageNumber++;
-                entityManager.clear();
-            } while (pageData.hasNext());
-
-            for (int i = 0; i < columns.length; i++) {
-                sheet.autoSizeColumn(i);
-            }
-
-            if (accountId == null && (type == null || type == TransactionType.EXPENSE)) {
-                SXSSFSheet cardSheet = workbook.createSheet("Consumo cartão");
-                Row cardHeader = cardSheet.createRow(0);
-                String[] cardColumns = {"Data da compra/estorno", "Natureza", "Descrição", "Valor no consumo"};
-                for (int i = 0; i < cardColumns.length; i++) {
-                    Cell cell = cardHeader.createCell(i);
-                    cell.setCellValue(cardColumns[i]);
-                    cell.setCellStyle(headerStyle);
-                }
-                int cardRow = 1;
-                int cardPage = 0;
-                org.springframework.data.domain.Page<com.controlefinanceiro.api.domain.card.CardTransaction> purchases;
-                do {
-                    purchases = cardTransactionRepository.findReportPurchases(user.getId(), startDate, endDate,
-                            org.springframework.data.domain.PageRequest.of(cardPage++, pageSize));
-                    for (var purchase : purchases) {
-                        Row row = cardSheet.createRow(cardRow++);
-                        row.createCell(0).setCellValue(purchase.getDate().format(dateFmt));
-                        row.createCell(1).setCellValue("Compra");
-                        row.createCell(2).setCellValue(purchase.getDescription());
-                        Cell amount = row.createCell(3);
-                        amount.setCellValue(purchase.getAmount().doubleValue());
-                        amount.setCellStyle(currencyStyle);
-                    }
-                    entityManager.clear();
-                } while (purchases.hasNext());
-                int refundPage = 0;
-                org.springframework.data.domain.Page<com.controlefinanceiro.api.domain.card.CardRefund> refunds;
-                do {
-                    refunds = cardRefundRepository.findReportRefunds(user.getId(), startDate, endDate,
-                            org.springframework.data.domain.PageRequest.of(refundPage++, pageSize));
-                    for (var refund : refunds) {
-                        Row row = cardSheet.createRow(cardRow++);
-                        row.createCell(0).setCellValue(refund.getRefundDate().format(dateFmt));
-                        row.createCell(1).setCellValue("Estorno");
-                        row.createCell(2).setCellValue("Estorno de compra " + refund.getPurchaseId());
-                        Cell amount = row.createCell(3);
-                        amount.setCellValue(refund.getAmount().negate().doubleValue());
-                        amount.setCellStyle(currencyStyle);
-                    }
-                    entityManager.clear();
-                } while (refunds.hasNext());
-                for (int i = 0; i < cardColumns.length; i++) cardSheet.setColumnWidth(i, i == 2 ? 12000 : 6000);
-            }
-
-            workbook.write(out);
-            return out.toByteArray();
-
         } catch (ResourceNotFoundException e) {
             throw e;
         } catch (Exception e) {
-            log.error("Erro ao gerar Excel", e);
+            log.error("Erro ao gerar Excel (tipo={}).", e.getClass().getSimpleName());
             throw new BusinessRuleException("Falha ao gerar arquivo Excel");
         }
     }
 
-    private static void writeCoveredTotal(Cell exact, Cell observed, BigDecimal value,
-            com.controlefinanceiro.api.domain.summary.dto.ReportingCoverageDTO coverage) {
-        BigDecimal complete=coverage.exact(value);
-        if(complete==null)exact.setCellValue("Indisponível: "+(value==null?"custo desconhecido":coverage.reason())
-                +(value!=null&&value.abs().compareTo(new BigDecimal("999999999999.99"))>0?" Fora da faixa monetária.":""));
-        else exact.setCellValue(complete.doubleValue());
-        observed.setCellValue(value==null?"Indisponível: custo desconhecido":value.setScale(2).toPlainString());
+    private void writeMovements(FinancialWorkbook report, User user, Integer month, LocalDate startDate,
+                                LocalDate endDate, TransactionType type, UUID accountId) {
+        int pageNumber = 0;
+        int pageSize = 500;
+        Page<Transaction> pageData;
+
+        do {
+            pageData = month == null && type == null && accountId == null
+                    ? repository.findAllByUserIdWithDetails(user.getId(),
+                            org.springframework.data.domain.PageRequest.of(pageNumber, pageSize))
+                    : repository.findFilteredByUserId(user.getId(), startDate, endDate,
+                            type, accountId, org.springframework.data.domain.PageRequest.of(pageNumber, pageSize));
+
+            // Consulta em lote: o estorno herda a classificação gerencial da origem.
+            Map<UUID, Transaction> originals = new HashMap<>();
+            List<UUID> reversalIds = pageData.getContent().stream()
+                    .map(t -> t.getOrigin() == TransactionOrigin.REVERSAL ? t.getReversalOfId()
+                            : t.getOrigin() == TransactionOrigin.CORRECTION ? t.getCorrectionOfId() : null)
+                    .filter(java.util.Objects::nonNull).distinct().toList();
+            if (!reversalIds.isEmpty()) {
+                for (Transaction original : repository.findAllById(reversalIds)) {
+                    if (original.getUser().getId().equals(user.getId())) originals.put(original.getId(), original);
+                }
+            }
+
+            var partial = pageData.getContent().stream()
+                    .filter(t -> t.getStatus() == TransactionStatus.PARTIALLY_SETTLED)
+                    .map(Transaction::getId).toList();
+            Map<UUID, BigDecimal> settled = new HashMap<>();
+            if (!partial.isEmpty()) {
+                for (var row : repository.settledTotals(partial)) {
+                    settled.put((UUID) row[0], exactDecimal(row[1]));
+                }
+            }
+            for (Transaction t : pageData.getContent()) {
+                var dto = new TransactionResponseDTO(t, settled.getOrDefault(t.getId(), BigDecimal.ZERO), BigDecimal.ZERO);
+                BigDecimal reportAmount = null;
+                boolean compensation = t.getOrigin() == TransactionOrigin.REVERSAL || t.getOrigin() == TransactionOrigin.CORRECTION;
+                Transaction original = t.getOrigin() == TransactionOrigin.REVERSAL ? originals.get(t.getReversalOfId())
+                        : t.getOrigin() == TransactionOrigin.CORRECTION ? originals.get(t.getCorrectionOfId()) : null;
+                TransactionOrigin effectiveOrigin = compensation
+                        ? original == null ? null : original.getOrigin() : t.getOrigin();
+                if (t.isRealized() && t.getType() != TransactionType.TRANSFER
+                        && (!compensation || original != null)
+                        && effectiveOrigin != TransactionOrigin.ACCOUNT_OPENING
+                        && effectiveOrigin != TransactionOrigin.INVOICE_PAYMENT
+                        && effectiveOrigin != TransactionOrigin.INVESTMENT_BUY
+                        && effectiveOrigin != TransactionOrigin.INVESTMENT_SELL) {
+                    reportAmount = t.getOrigin() == TransactionOrigin.REVERSAL
+                            ? t.getAmount().negate() : t.getAmount();
+                }
+                report.transaction(dto, original, reportAmount);
+            }
+
+            pageNumber++;
+            entityManager.clear();
+        } while (pageData.hasNext());
+    }
+
+    private void writeCardActivity(FinancialWorkbook report, User user, LocalDate startDate, LocalDate endDate) {
+        int pageSize = 500;
+        int cardPage = 0;
+        org.springframework.data.domain.Page<com.controlefinanceiro.api.domain.card.CardTransaction> purchases;
+        do {
+            purchases = cardTransactionRepository.findReportPurchases(user.getId(), startDate, endDate,
+                    org.springframework.data.domain.PageRequest.of(cardPage++, pageSize));
+            for (var purchase : purchases) {
+                String installment = purchase.getTotalInstallments() != null && purchase.getTotalInstallments() > 1
+                        && purchase.getInstallment() != null
+                        ? purchase.getInstallment() + " de " + purchase.getTotalInstallments() : "—";
+                report.card(purchase.getDate(), "Compra", purchase.getDescription(), purchase.getAmount(),
+                        purchase.getInvoice().getCard().getName(), installment,
+                        purchase.getCategory() == null ? "Geral" : purchase.getCategory().getName(), purchase.getId());
+            }
+            entityManager.clear();
+        } while (purchases.hasNext());
+        int refundPage = 0;
+        org.springframework.data.domain.Page<com.controlefinanceiro.api.domain.card.CardRefund> refunds;
+        do {
+            refunds = cardRefundRepository.findReportRefunds(user.getId(), startDate, endDate,
+                    org.springframework.data.domain.PageRequest.of(refundPage++, pageSize));
+            for (var refund : refunds) {
+                report.card(refund.getRefundDate(), "Estorno", "Estorno de compra",
+                        refund.getAmount().negate(), refund.getCard().getName(), "—",
+                        refund.getCategory() == null ? "Geral" : refund.getCategory().getName(), refund.getPurchaseId());
+            }
+            entityManager.clear();
+        } while (refunds.hasNext());
     }
 
     private BigDecimal exactDecimal(Object value) {

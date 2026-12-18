@@ -45,6 +45,9 @@ public class CreditCard {
 
     private Integer orderIndex = 0;
 
+    @Column(name = "is_archived", nullable = false)
+    private boolean archived;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)
     private User user;

@@ -1,10 +1,10 @@
 "use client";
 
 import { NewHabitModal } from "@/components/forms/newHabitModal";
-import { useHabitModals } from "@/contexts/modals/habitModalContext";
+import { useHabitModalState } from "@/contexts/modals/habitModalContext";
 
 export function HabitModalManager() {
-  const { isNewHabitOpen, closeNewHabit } = useHabitModals();
+  const { isNewHabitOpen, closeNewHabit } = useHabitModalState();
 
   return <NewHabitModal isOpen={isNewHabitOpen} onClose={closeNewHabit} />;
 }

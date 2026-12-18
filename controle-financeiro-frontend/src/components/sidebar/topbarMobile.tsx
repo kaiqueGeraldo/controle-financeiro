@@ -15,6 +15,7 @@ export function SidebarTopbarMobile() {
       <div className="flex items-center gap-3">
         <button
           type="button"
+          id="main-navigation-trigger"
           className="p-2 -ml-2 rounded-xl text-text-main bg-bg-surface border border-border-divider shadow-sm hover:text-emerald-500 hover:border-emerald-500/50 active:scale-95 transition-all cursor-pointer"
           onClick={() => setSidebarOpen(true)}
           aria-label="Abrir menu de navegação"

@@ -16,6 +16,10 @@ public interface PlanItemRepository extends JpaRepository<PlanItem, UUID> {
     @Query("SELECT p FROM PlanItem p JOIN FETCH p.plan plan WHERE p.id = :id AND plan.user.id = :userId")
     Optional<PlanItem> findOwnedForUpdate(@Param("id") UUID id, @Param("userId") UUID userId);
 
+    boolean existsByPlanIdAndCardIsNull(UUID planId);
+
+    boolean existsByCardId(UUID cardId);
+
     Optional<PlanItem> findByPlanIdAndCardId(UUID planId, UUID cardId);
 
     @Query("SELECT p FROM PlanItem p WHERE p.plan.user.id = :userId AND p.dueDate = :targetDate AND p.status = 'PENDING'")

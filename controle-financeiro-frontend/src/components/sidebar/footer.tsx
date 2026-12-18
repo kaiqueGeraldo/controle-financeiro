@@ -1,5 +1,6 @@
+import { beginPageExit } from "@/utils/pageMotion";
+import { useSidebar } from "@/hooks/useSidebar";
 import { useUser } from "@/hooks/useUser";
-import { userService } from "@/services/userService";
 import { Eye, EyeOff, LogOut, Settings } from "lucide-react";
 import { useRouter } from "next/navigation";
 
@@ -9,24 +10,18 @@ interface SidebarFooterProps {
 
 export function SidebarFooter({ onLogout }: SidebarFooterProps) {
   const router = useRouter();
-  const { user, refetchUser } = useUser();
-
-  const handleTogglePrivacy = async () => {
-    if (!user) return;
-    try {
-      await userService.updatePreferences({ privacyMode: !user.privacyMode });
-      await refetchUser();
-    } catch (error) {
-      console.error("Erro ao alterar modo privacidade", error);
-    }
-  };
+  const { setSidebarOpen } = useSidebar();
+  const { user, togglePrivacy, privacyPending } = useUser();
 
   return (
     <div className="p-4 border-t border-border-divider mt-auto">
       <div className="flex flex-col gap-1">
         
         <button
-          onClick={handleTogglePrivacy}
+          type="button"
+          aria-pressed={!!user?.privacyMode}
+          disabled={!user || privacyPending}
+          onClick={() => void togglePrivacy()}
           className="flex items-center justify-between px-4 py-3 text-text-muted hover:text-text-main hover:bg-bg-surface-hover/50 rounded-xl transition-colors w-full cursor-pointer"
         >
           <div className="flex items-center gap-3">
@@ -39,7 +34,11 @@ export function SidebarFooter({ onLogout }: SidebarFooterProps) {
         </button>
 
         <button
-          onClick={() => router.push("/configuracoes")}
+          onClick={() => {
+            setSidebarOpen(false);
+            beginPageExit();
+            router.push("/configuracoes");
+          }}
           className="flex items-center gap-3 px-4 py-3 text-text-muted hover:text-text-main hover:bg-bg-surface-hover/50 rounded-xl transition-colors w-full text-left cursor-pointer"
         >
           <Settings className="w-5 h-5" />

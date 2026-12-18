@@ -36,11 +36,11 @@ const normalizeDate = (d: unknown) => {
   return typeof d === "string" ? d : "";
 };
 
-export function HabitsProvider({ children }: { children: ReactNode }) {
+export function HabitsProvider({ children, active = true }: { children: ReactNode; active?: boolean }) {
   const [habits, setHabits] = useState<Habit[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const { user, isLoading: isLoadingUser } = useUser();
-  const userId = user?.id;
+  const userId = active ? user?.id : undefined;
   const requests = useRequestCoordinator(userId);
 
   const refreshHabits = useCallback(

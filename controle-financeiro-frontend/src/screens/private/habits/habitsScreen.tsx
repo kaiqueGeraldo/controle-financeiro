@@ -49,6 +49,8 @@ export default function HabitsScreen() {
           <div className="flex gap-2 w-full md:w-auto">
             {habits.length > 1 && (
               <button
+                type="button"
+                aria-label="Organizar"
                 onClick={() => setIsReorderOpen(true)}
                 className="flex-1 md:flex-none flex items-center justify-center gap-2 px-4 py-2.5 bg-bg-surface hover:bg-bg-surface-hover border border-border-divider text-text-main rounded-xl font-bold text-sm transition shadow-sm cursor-pointer"
               >

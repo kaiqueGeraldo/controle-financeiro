@@ -4,7 +4,7 @@ import com.controlefinanceiro.api.domain.card.CardTransactionOrigin;
 import java.util.UUID;
 
 public record CardTransactionDTO(UUID id, String description, java.math.BigDecimal amount, java.time.LocalDate date,
-                                 String categoryName, String categoryColor,
+                                 UUID categoryId, String categoryName, String categoryColor,
                                  java.time.LocalTime time, String timeOrigin, java.time.Instant recordedAt,
                                  java.time.LocalDateTime legacyCreatedAtRaw,
                                  java.math.BigDecimal paidAmount, java.math.BigDecimal refundedAmount,
@@ -13,6 +13,7 @@ public record CardTransactionDTO(UUID id, String description, java.math.BigDecim
 
     public CardTransactionDTO(com.controlefinanceiro.api.domain.card.CardTransaction t) {
         this(t.getId(), t.getDescription(), t.getAmount(), t.getDate(),
+                t.getCategory() == null ? null : t.getCategory().getId(),
                 t.getCategory() == null ? "Geral" : t.getCategory().getName(),
                 t.getCategory() == null ? null : t.getCategory().getColor(), t.getTime(),
                 t.getTimeOrigin() == null ? "UNKNOWN" : t.getTimeOrigin().name(), t.getRecordedAt(),

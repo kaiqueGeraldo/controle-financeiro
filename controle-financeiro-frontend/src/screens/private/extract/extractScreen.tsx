@@ -9,7 +9,7 @@ import { useTransactionModals } from "@/contexts/modals/transactionModalContext"
 import { useExtract } from "@/hooks/useExtract";
 import { useSidebar } from "@/hooks/useSidebar";
 import { formatCalendarDate } from "@/utils/date";
-import {useState} from "react";
+import {useMemo, useState} from "react";
 import {useUser} from "@/hooks/useUser";
 import {useFinanceData} from "@/hooks/useFinanceData";
 import {type Transaction} from "@/types";
@@ -22,6 +22,20 @@ import {
   Loader2,
   Plus,
 } from "lucide-react";
+
+// The filters can wrap, and the header padding changes during scrolling.
+function observeExtractHeader(header: HTMLElement | null) {
+  if (!header) return;
+  const screen = header.parentElement!;
+  const update = () => {
+    screen.style.setProperty("--extract-header-height", header.getBoundingClientRect().height + "px");
+  };
+  update();
+  if (typeof ResizeObserver === "undefined") return;
+  const observer = new ResizeObserver(update);
+  observer.observe(header, { box: "border-box" });
+  return () => observer.disconnect();
+}
 
 export default function ExtractScreen() {
   const { scrolled } = useSidebar();
@@ -58,6 +72,11 @@ export default function ExtractScreen() {
     reconcile,
   } = useExtract();
 
+  const accountsById = useMemo(
+    () => new Map(accounts.map(account => [account.id, account])),
+    [accounts],
+  );
+
   async function exportPeriod() {
     if(exporting)return;setExporting(true);setExportError(null);
     try {
@@ -89,6 +108,7 @@ export default function ExtractScreen() {
     <div className="min-h-screen bg-bg-base font-sans text-text-main pb-20">
       {/* HEADER FIXO */}
       <header
+        ref={observeExtractHeader}
         className={`
           sticky top-0 z-30 transition-all duration-300 ease-in-out border-b border-border-divider
           ${scrolled ? "bg-bg-base/90 backdrop-blur-md py-3" : "bg-bg-base py-6"}
@@ -98,12 +118,12 @@ export default function ExtractScreen() {
           {/* Linha 1: Título, Data, Botão Novo */}
           <div className="flex flex-col md:flex-row md:flex-wrap justify-between items-center gap-4">
             {/* Mobile: Título (Esq) + Botão Novo (Dir) */}
-            <div className="flex items-center justify-between w-full md:w-auto">
-              <div>
+            <div className="flex items-center justify-between w-full min-w-0 max-w-full md:w-auto">
+              <div className="min-w-0">
                 <h1 className="text-2xl font-bold flex items-center gap-2">
                   Extrato
                   {filters.accountId !== "todas" && (
-                    <span className="text-sm font-normal text-text-muted bg-bg-surface px-2 py-1 rounded-lg border border-border-divider hidden sm:inline-block">
+                    <span className="text-sm font-normal text-text-muted bg-bg-surface px-2 py-1 rounded-lg border border-border-divider hidden min-w-0 [overflow-wrap:anywhere] sm:inline-block">
                       {accounts.find((a) => a.id === filters.accountId)?.name}
                     </span>
                   )}
@@ -177,11 +197,12 @@ export default function ExtractScreen() {
         /> : <p role="status" className="text-sm text-text-muted">Carregando totais do período...</p>}
 
         {/* LISTA DE TRANSAÇÕES */}
-        {isFiltering ? (
+        {isFiltering && (
           <div className="flex justify-center py-20">
             <Loader2 className="w-10 h-10 animate-spin text-emerald-500" />
           </div>
-        ) : groupedTransactions.length === 0 ? (
+        )}
+        {!isFiltering && groupedTransactions.length === 0 ? (
           <div className="text-center py-20 flex flex-col items-center">
             <div className="w-16 h-16 bg-bg-surface rounded-full flex items-center justify-center mb-4">
               <AlertCircle className="w-8 h-8 text-zinc-700" />
@@ -194,11 +215,11 @@ export default function ExtractScreen() {
             </p>
           </div>
         ) : (
-          <div className="space-y-6">
+          <div className="space-y-6" hidden={isFiltering}>
             {groupedTransactions.map((grupo) => (
               <div key={grupo.date} className="space-y-3">
                 {/* Data Sticky */}
-                <h3 className="text-sm font-semibold text-text-muted sticky top-44 md:top-48 z-10 bg-bg-base/95 backdrop-blur w-fit px-3 py-1 rounded-full border border-border-divider shadow-sm">
+                <h3 className="text-sm font-semibold text-text-muted sticky top-[calc(var(--extract-header-height,0px)+0.5rem)] z-10 bg-bg-base/95 backdrop-blur w-fit px-3 py-1 rounded-full border border-border-divider shadow-sm">
                   {formatCalendarDate(grupo.date, {
                     day: "2-digit", month: "short", weekday: "short",
                   })}
@@ -209,7 +230,7 @@ export default function ExtractScreen() {
                     <TransactionItem
                       key={item.id}
                       item={item}
-                      accounts={accounts}
+                      accountsById={accountsById}
                       isLast={index === grupo.items.length - 1}
                       onClick={setSelectedTransactionId}
                     />

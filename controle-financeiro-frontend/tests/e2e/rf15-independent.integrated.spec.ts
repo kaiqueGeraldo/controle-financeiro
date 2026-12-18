@@ -33,7 +33,7 @@ test('Independente: contas privadas não expõem valores durante animação inic
      requestAnimationFrame(frame);
    };requestAnimationFrame(frame);
  });
- await page.setViewportSize({width:360,height:800});await page.goto('/contas');await expect(page.getByRole('region',{name:'Posição de contas arquivadas'})).toBeVisible();await settleVisual(page);
+ await page.setViewportSize({width:360,height:800});await page.goto('/contas');await page.getByRole('button',{name:'Sobre as contas arquivadas'}).click();await expect(page.getByRole('region',{name:'Posição de contas arquivadas'})).toBeVisible();await settleVisual(page);
  await firstShot;await writeFile(path.join(dir,'accounts-animation.json'),JSON.stringify({samples,accessible:await page.locator('main').first().ariaSnapshot()},null,2));
  await page.screenshot({path:path.join(dir,'accounts-animation-stable.png')});
  expect(samples).toEqual([]);

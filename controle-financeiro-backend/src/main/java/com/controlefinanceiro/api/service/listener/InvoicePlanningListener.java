@@ -40,14 +40,7 @@ public class InvoicePlanningListener {
         BigDecimal totalDue = cardTransactionRepository.sumOutstandingUpTo(
                 invoice.getCard().getId(), invoice.getMonth(), invoice.getYear(), includeRolled);
 
-        MonthlyPlan plan = monthlyPlanRepository.findByUserIdAndMonthAndYear(user.getId(), invoice.getMonth(), invoice.getYear())
-                .orElseGet(() -> {
-                    MonthlyPlan newPlan = new MonthlyPlan();
-                    newPlan.setUser(user);
-                    newPlan.setMonth(invoice.getMonth());
-                    newPlan.setYear(invoice.getYear());
-                    return monthlyPlanRepository.save(newPlan);
-                });
+        MonthlyPlan plan = monthlyPlanRepository.getOrCreate(user.getId(), invoice.getMonth(), invoice.getYear(), BigDecimal.ZERO);
 
         PlanItem planItem = planItemRepository.findByPlanIdAndCardId(plan.getId(), invoice.getCard().getId())
                 .orElse(new PlanItem());

@@ -39,7 +39,7 @@ public class HabitCronService {
                 } catch (RuntimeException exception) {
                     // Catch outside the transaction: one failure cannot poison its batch.
                     failures++;
-                    log.error("CRON-HABITS: Falha no hábito {}", id, exception);
+                    log.error("CRON-HABITS: Falha ao processar hábito (tipo={}).", exception.getClass().getSimpleName());
                 }
             }
             if (!ids.isEmpty()) after = ids.getLast();

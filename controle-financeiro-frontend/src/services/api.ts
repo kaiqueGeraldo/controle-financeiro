@@ -66,11 +66,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function asProblem(value: unknown): ApiProblem {
+function asProblem(value: unknown, onboarding = false): ApiProblem {
   if (!isRecord(value)) return {};
 
   // Onboarding v1 has an isolated error envelope; preserve JSON Pointer fields.
-  if (Object.hasOwn(value, "error") && isRecord(value.error) && !Array.isArray(value.error) &&
+  if (onboarding && Object.hasOwn(value, "error") && isRecord(value.error) && !Array.isArray(value.error) &&
       Object.hasOwn(value.error, "code") && typeof value.error.code === "string" &&
       Object.hasOwn(value.error, "fieldErrors") && Array.isArray(value.error.fieldErrors)) {
     const fields: Record<string, string[]> = {};
@@ -100,6 +100,7 @@ function asProblem(value: unknown): ApiProblem {
     : undefined;
 
   return {
+    code: Object.hasOwn(value, "code") && typeof value.code === "string" ? value.code : undefined,
     timestamp: typeof value.timestamp === "string" ? value.timestamp : undefined,
     status: typeof value.status === "number" ? value.status : undefined,
     error: typeof value.error === "string" ? value.error : undefined,
@@ -114,13 +115,13 @@ async function readJsonLikeBody(
   strictJson = false,
   unsafeRequest = false,
   investmentSnapshot = false,
-  onboardingJson = false,
+  rejectConflictingKeys = false,
 ): Promise<unknown> {
   const body = await response.text();
   if (!body) return null;
 
   try {
-    return onboardingJson ? parseStrictJson(body, undefined, { parseNumber: raw => Number(raw) })
+    return rejectConflictingKeys ? parseStrictJson(body, undefined, { parseNumber: raw => Number(raw) })
       : investmentSnapshot ? parseInvestmentResultJson(body) : JSON.parse(body) as unknown;
   } catch {
     if (strictJson) {
@@ -181,7 +182,8 @@ export async function apiRequest<T = unknown>(
     }
 
     if (!response.ok) {
-      const problem = asProblem(await readJsonLikeBody(response, false, unsafeRequest, false, onboardingJson));
+      const checkKeys = onboardingJson || (response.status === 404 && endpoint === "/transactions" && unsafeRequest);
+      const problem = asProblem(await readJsonLikeBody(response, false, unsafeRequest, false, checkKeys), onboardingJson);
       fetchOptions.signal?.throwIfAborted();
       const kind = errorKind(response.status);
 

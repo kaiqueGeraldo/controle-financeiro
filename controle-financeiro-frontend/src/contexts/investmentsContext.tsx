@@ -44,14 +44,14 @@ export function summarizeInvestmentPosition(investments: Investment[]) {
   return { totalInvestido, valuationComplete, lucroTotal, rentabilidadeGeral };
 }
 
-export function InvestmentsProvider({ children }: { children: ReactNode }) {
+export function InvestmentsProvider({ children, active = true }: { children: ReactNode; active?: boolean }) {
   const [investments, setInvestments] = useState<Investment[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
 
   const { user, isLoading: isLoadingUser } = useUser();
   const { refresh: refreshFinance } = useFinanceData();
-  const userId = user?.id;
+  const userId = active ? user?.id : undefined;
   const requests = useRequestCoordinator(userId);
 
   const refreshInvestments = useCallback(async () => {
@@ -95,6 +95,7 @@ export function InvestmentsProvider({ children }: { children: ReactNode }) {
   const refreshAll = useCallback(async () => {
     await refreshInvestments();
     await refreshFinance();
+    window.dispatchEvent(new Event("refreshExtract"));
   }, [refreshInvestments, refreshFinance]);
 
   const { totalInvestido, valuationComplete, lucroTotal, rentabilidadeGeral } =

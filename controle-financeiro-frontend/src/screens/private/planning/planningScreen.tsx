@@ -15,6 +15,7 @@ export default function PlanningScreen() {
   const { openNewPlan, openDeletePlanItem } = usePlanningModals();
 
   const {
+    privacyMode,
     orderedItems,
     handleReorder,
     items,
@@ -60,30 +61,30 @@ export default function PlanningScreen() {
                 <p className="text-text-muted text-sm hidden md:block mt-0.5">Organize suas despesas e receitas do mês.</p>
               </div>
               <div className="flex gap-2 md:hidden">
-                <button onClick={copyPreviousMonth} className="p-2.5 bg-bg-surface border border-border-divider text-text-main rounded-xl shadow-sm cursor-pointer"><Copy size={18}/></button>
-                <button onClick={openNewPlan} className="p-2.5 bg-emerald-600 text-white rounded-xl shadow-lg cursor-pointer"><Plus size={18}/></button>
+                <button aria-label="Copiar mês anterior" disabled={isLoading} onClick={copyPreviousMonth} className="p-2.5 bg-bg-surface border border-border-divider text-text-main rounded-xl shadow-sm cursor-pointer"><Copy size={18}/></button>
+                <button aria-label="Lançar" disabled={isLoading} onClick={openNewPlan} className="p-2.5 bg-emerald-600 text-white rounded-xl shadow-lg cursor-pointer"><Plus size={18}/></button>
               </div>
             </div>
 
             {/* Navegador de Data */}
             <div className="flex items-center justify-between md:justify-center w-full md:w-auto gap-2 bg-bg-surface border border-border-divider rounded-xl p-1 shadow-sm shrink-0">
-              <button disabled={!canGoBack} onClick={() => changeMonth(-1)} className={`p-2 rounded-lg transition ${canGoBack ? 'text-text-muted hover:text-text-main hover:bg-bg-surface-hover cursor-pointer' : 'text-text-muted/30 cursor-not-allowed'}`}>
+              <button aria-label="Mês anterior" disabled={!canGoBack} onClick={() => changeMonth(-1)} className={`p-2 rounded-lg transition ${canGoBack ? 'text-text-muted hover:text-text-main hover:bg-bg-surface-hover cursor-pointer' : 'text-text-muted/30 cursor-not-allowed'}`}>
                 <ChevronLeft className="w-4 h-4" />
               </button>
               <span className="font-semibold text-sm min-w-30 text-center capitalize select-none">
                 {monthFormatted}
               </span>
-              <button disabled={!canGoForward} onClick={() => changeMonth(1)} className={`p-2 rounded-lg transition ${canGoForward ? 'text-text-muted hover:text-text-main hover:bg-bg-surface-hover cursor-pointer' : 'text-text-muted/30 cursor-not-allowed'}`}>
+              <button aria-label="Próximo mês" disabled={!canGoForward} onClick={() => changeMonth(1)} className={`p-2 rounded-lg transition ${canGoForward ? 'text-text-muted hover:text-text-main hover:bg-bg-surface-hover cursor-pointer' : 'text-text-muted/30 cursor-not-allowed'}`}>
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
 
             {/* Desktop: Botões Extensos */}
             <div className="hidden md:flex gap-2 shrink-0">
-              <button onClick={copyPreviousMonth} className="flex items-center gap-2 px-4 py-2.5 bg-bg-surface hover:bg-bg-surface-hover border border-border-divider text-text-main rounded-xl font-medium text-sm transition shadow-sm cursor-pointer">
+              <button disabled={isLoading} onClick={copyPreviousMonth} className="flex items-center gap-2 px-4 py-2.5 bg-bg-surface hover:bg-bg-surface-hover border border-border-divider text-text-main rounded-xl font-medium text-sm transition shadow-sm cursor-pointer">
                 <Copy size={16} /> Copiar Anterior
               </button>
-              <button onClick={openNewPlan} className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-sm transition shadow-lg shadow-emerald-900/20 cursor-pointer">
+              <button disabled={isLoading} onClick={openNewPlan} className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-sm transition shadow-lg shadow-emerald-900/20 cursor-pointer">
                 <Plus size={18} /> Lançar
               </button>
             </div>
@@ -135,15 +136,17 @@ export default function PlanningScreen() {
       </main>
 
       {/* RODAPÉ */}
-      <PlanningFooter
+      {!isLoading && <PlanningFooter
+        key={monthFormatted}
         income={incomeForecast}
         expenses={totals.expenses}
         remaining={totals.remaining}
         onUpdateIncome={updateIncome}
-      />
+      />}
 
       {/* OVERLAY DE DETALHES */}
       <PlanningDetails
+        privacyMode={privacyMode}
         isOpen={!!selectedPlanItemId}
         onClose={() => setSelectedPlanItemId(null)}
         item={selectedPlanItem}

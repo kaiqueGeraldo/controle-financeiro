@@ -1,6 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Keep the isolated source snapshot immutable when browser tests start next dev.
+  ...(process.env.CF_SOURCE_ROOT
+    ? { agentRules: false, experimental: { agentUpgrade: false as const } }
+    : {}),
   async headers() {
     return [
       {

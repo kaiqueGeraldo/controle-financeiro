@@ -55,7 +55,7 @@ public class InvestmentController {
     public ResponseEntity<InvestmentResponseDTO> create(
             @RequestBody @Valid CreateInvestmentDTO data,
             @AuthenticationPrincipal User user) {
-        log.info("API: Novo Ativo '{}' ({}) para usuário {}", data.ticker(), data.type(), user.getEmail());
+        log.info("API: Criar ativo.");
         return ResponseEntity.ok(service.create(data, user));
     }
 
@@ -64,8 +64,7 @@ public class InvestmentController {
             @RequestBody @Valid InvestmentOperationDTO data,
             @AuthenticationPrincipal User user) {
 
-        log.info("API: Operação de {} no ativo ID {}. Qtd: {}, Preço: {}",
-                data.type(), data.investmentId(), data.quantity(), data.price());
+        log.info("API: Registrar operação de investimento.");
 
         var receipt=service.performOperation(data, user);
         return data.operationId()==null?ResponseEntity.ok().build():ResponseEntity.ok(receipt);
@@ -76,7 +75,7 @@ public class InvestmentController {
             @RequestBody @Valid UpdateBalanceDTO data,
             @AuthenticationPrincipal User user) {
 
-        log.info("API: Atualização manual de saldo para ativo ID {}", data.investmentId());
+        log.info("API: Atualizar saldo do ativo.");
         service.updateBalance(data, user);
         return ResponseEntity.ok().build();
     }

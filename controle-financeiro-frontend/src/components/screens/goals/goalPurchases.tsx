@@ -1,4 +1,5 @@
 "use client";
+import { PrivacyBlur } from "@/components/ui/privacyBlur";
 import { useEffect, useState } from "react";
 import { goalService, type GoalPurchase } from "@/services/goalService";
 import { type Goal } from "@/types";
@@ -34,7 +35,7 @@ export function GoalPurchases({goals}: {goals: Goal[]}) {
     {error && <p role="alert">{error}</p>}
     <button onClick={()=>setRevision(n=>n+1)} disabled={loading || !!busy} className="underline">Atualizar compras</button>
     {loading ? <p role="status">Carregando compras…</p> : purchases.length===0 ? <p>Nenhuma compra registrada.</p> : purchases.map(p=><article key={p.itemId} className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl border border-border-divider">
-      <div><h3>{p.name}</h3><p>{formatCurrency(p.amount)} · {p.cardTransactionId ? "Cartão" : "Conta"}</p></div>
+      <div><h3>{p.name}</h3><p><PrivacyBlur className="inline-flex">{formatCurrency(p.amount)}</PrivacyBlur> · {p.cardTransactionId ? "Cartão" : "Conta"}</p></div>
       {p.refundedAt ? <span>Reembolsada</span> : <button disabled={!!busy} onClick={()=>refund(p.itemId)} className="px-3 py-2 bg-bg-surface-hover rounded-lg">{busy===p.itemId ? "Reembolsando…" : "Reembolsar compra"}</button>}
     </article>)}
   </section>;

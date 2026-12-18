@@ -1,6 +1,7 @@
 import { apiRequest } from "./api";
 
 export interface CreditCard {
+  archived?: boolean;
   id: string;
   name: string;
   last4Digits: string;
@@ -60,6 +61,7 @@ export interface CardInvoiceTransaction {
   description: string;
   amount: number;
   date: string;
+  categoryId?: string | null;
   categoryName?: string;
   categoryColor?: string;
   time?: string | null;
@@ -79,6 +81,7 @@ export interface CardInvoiceDetails {
   dueDate?: string | null;
   closingDate?: string | null;
   transactions: CardInvoiceTransaction[];
+  payments?: { id: string; accountId: string; amount: number; date: string; prepayment: boolean }[];
 }
 
 export const cardService = {
@@ -107,6 +110,12 @@ export const cardService = {
       body: JSON.stringify(data),
     });
   },
+  setArchived: (id: string, archived: boolean) =>
+    apiRequest<void>(`/cards/${id}/archive`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ archived }),
+    }),
   delete: async (id: string) => {
     return apiRequest(`/cards/${id}`, { method: "DELETE" });
   },
@@ -116,10 +125,15 @@ export const cardService = {
     year: number,
     signal?: AbortSignal,
   ) => {
-    return apiRequest<CardInvoiceDetails>(
+    const response = await apiRequest<CardInvoiceDetails>(
       `/cards/${cardId}/invoice?month=${month}&year=${year}`,
       { method: "GET", signal },
     );
+    const invoice = response.data;
+    if (!Number.isFinite(invoice?.totalAmount) || !Number.isFinite(invoice?.payableAmount)) {
+      throw new Error("Fatura incompleta. Atualize os dados.");
+    }
+    return response;
   },
   payInvoice: async (cardId: string, data: PayInvoiceDTO) => {
     return apiRequest(`/cards/${cardId}/pay`, {

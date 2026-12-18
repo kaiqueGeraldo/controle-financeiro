@@ -22,6 +22,8 @@ interface GoalModalContextType {
   closeDeleteHistory: () => void;
 }
 
+type GoalModalContextActions = Pick<GoalModalContextType, Extract<keyof GoalModalContextType, `open${string}` | `close${string}`>>;
+const Actions = createContext<GoalModalContextActions | undefined>(undefined);
 const GoalModalContext = createContext<GoalModalContextType | undefined>(undefined);
 
 export function GoalModalProvider({ children }: { children: ReactNode }) {
@@ -31,13 +33,7 @@ export function GoalModalProvider({ children }: { children: ReactNode }) {
   const [goalHistoryToDeleteId, setGoalHistoryToDeleteId] = useState<string | null>(null);
   const [historyToDelete, setHistoryToDelete] = useState<{ item: GoalHistory; parent: Goal } | null>(null);
 
-  const value = useMemo(() => ({
-    isNewGoalOpen,
-    goalDepositData,
-    goalToDelete,
-    goalHistoryToDeleteId,
-    historyToDelete,
-
+  const actions = useMemo(() => ({
     openNewGoal: () => setIsNewGoalOpen(true),
     closeNewGoal: () => setIsNewGoalOpen(false),
     openGoalDeposit: (goal: Goal) => setGoalDepositData(goal),
@@ -48,13 +44,32 @@ export function GoalModalProvider({ children }: { children: ReactNode }) {
     closeDeleteGoalHistory: () => setGoalHistoryToDeleteId(null),
     openDeleteHistory: (item: GoalHistory, parent: Goal) => setHistoryToDelete({ item, parent }),
     closeDeleteHistory: () => setHistoryToDelete(null),
-  }), [isNewGoalOpen, goalDepositData, goalToDelete, goalHistoryToDeleteId, historyToDelete]);
+  }), []);
 
-  return <GoalModalContext.Provider value={value}>{children}</GoalModalContext.Provider>;
+  const value = useMemo(() => ({
+    ...actions,
+    isNewGoalOpen,
+    goalDepositData,
+    goalToDelete,
+    goalHistoryToDeleteId,
+    historyToDelete,
+  }), [actions, isNewGoalOpen, goalDepositData, goalToDelete, goalHistoryToDeleteId, historyToDelete]);
+
+  return (
+    <Actions.Provider value={actions}>
+      <GoalModalContext.Provider value={value}>{children}</GoalModalContext.Provider>
+    </Actions.Provider>
+  );
 }
 
 export const useGoalModals = () => {
+  const actions = useContext(Actions);
+  if (!actions) throw new Error("useGoalModals deve ser usado dentro do GoalModalProvider");
+  return actions;
+};
+
+export const useGoalModalState = () => {
   const context = useContext(GoalModalContext);
-  if (!context) throw new Error("useGoalModals deve ser usado dentro do Provider");
+  if (!context) throw new Error("useGoalModalState deve ser usado dentro do Provider");
   return context;
 };

@@ -47,8 +47,8 @@ interface ConfigItemProps {
 
 export const ConfigItem = ({ icon, title, description, rightElement, onClick, isDanger, disabled = false }: ConfigItemProps) => {
   const content = <>
-    <div className="flex min-w-0 items-start gap-4 text-left">
-      <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${isDanger ? 'bg-rose-500/10 text-rose-500' : 'bg-bg-surface-hover text-text-muted group-hover:text-text-main'}`}>
+    <div className="flex min-w-0 items-center gap-4 text-left">
+      <div className={`w-10 h-10 shrink-0 rounded-xl flex items-center justify-center ${isDanger ? 'bg-rose-500/10 text-rose-500' : 'bg-bg-surface-hover text-text-muted group-hover:text-text-main'}`}>
         {icon}
       </div>
       <div className="min-w-0">

@@ -39,7 +39,7 @@ export function AnnualInvestments({ totalCost, totalValue, items, positionDateLa
           {items.length > 0 ? (
               items.map((inv, idx) => (
                   <div key={idx} className="space-y-1 text-sm min-w-0">
-                      <div className="flex flex-wrap justify-between items-center gap-2"><span className="text-text-muted break-words" title={inv.name}>{inv.name}</span>
+                      <div className="flex flex-wrap justify-between items-center gap-2"><span className="min-w-0 max-w-full text-text-muted [overflow-wrap:anywhere]" title={inv.name}>{inv.name}</span>
                       <PrivacyBlur className={`font-mono font-bold ${getBadgeColor(inv.color)}`}>
                           {inv.value === null ? "Avaliação indisponível" : formatCurrency(inv.value)}
                       </PrivacyBlur></div>

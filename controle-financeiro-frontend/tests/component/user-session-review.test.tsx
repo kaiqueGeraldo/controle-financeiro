@@ -49,3 +49,22 @@ test("R02: somente 401 limpa o perfil e emite uma expiração", async () => {
     window.removeEventListener("sessionExpired", expired);
   }
 });
+
+test("oculta de imediato, impede clique duplicado e mantém proteção se a gravação falhar", async () => {
+  let finish!: (v: Response) => void;
+  const pending = new Promise<Response>(resolve => { finish = resolve; });
+  const fetcher = vi.fn().mockResolvedValueOnce(json(user)).mockReturnValueOnce(pending);
+  vi.stubGlobal("fetch", fetcher);
+  const { result } = renderHook(() => useUserContext(), { wrapper: UserProvider });
+  await waitFor(() => expect(result.current.user?.id).toBe(user.id));
+  let saved!: Promise<boolean>;
+  act(() => { saved = result.current.togglePrivacy(); void result.current.togglePrivacy(); });
+  expect(result.current.user?.privacyMode).toBe(true);
+  expect(result.current.isLoading).toBe(false);
+  expect(result.current.privacyPending).toBe(true);
+  await act(async () => { finish(json({}, 503)); expect(await saved).toBe(false); });
+  expect(result.current.privacyPending).toBe(false);
+  expect(result.current.user?.privacyMode).toBe(true);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(toast.error).toHaveBeenCalled();
+});

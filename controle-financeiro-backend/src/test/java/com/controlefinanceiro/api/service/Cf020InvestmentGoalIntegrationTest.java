@@ -245,6 +245,14 @@ class Cf020InvestmentGoalIntegrationTest extends PostgresIntegrationTest {
 
     @Test
     void fractionalPriceRoundsGrossOnceAndLastSaleRemovesResidualCost() {
+        // A purchase from another owner must not affect this owner's rounding or count.
+        User other = owner();
+        Account otherAccount = account(other, "100.00");
+        category(other, DefaultCategory.APORTE_INVESTIMENTO.getName(), TransactionType.EXPENSE);
+        UUID otherAsset = investments.create(new CreateInvestmentDTO("OTHER", "Outra posição", InvestType.STOCK, null), other).id();
+        investments.performOperation(operation(otherAsset, otherAccount, InvestTransType.BUY, "1", "2.00", "0.00"), other);
+        assertThat(otherAccount.getBalance()).isEqualByComparingTo("98.00");
+
         User owner = owner();
         Account account = account(owner, "1000.00");
         category(owner, DefaultCategory.APORTE_INVESTIMENTO.getName(), TransactionType.EXPENSE);
@@ -264,8 +272,12 @@ class Cf020InvestmentGoalIntegrationTest extends PostgresIntegrationTest {
                 .map(t -> t.getCostDelta())).containsExactlyInAnyOrder(money("0.33"), money("0.34"), money("0.33"));
         assertThat(investmentRepository.findById(thirds).orElseThrow().getTotalCost()).isEqualByComparingTo("0.00");
         assertThat(investmentRepository.findById(thirds).orElseThrow().getQuantity()).isEqualByComparingTo("0.00");
-        assertThat(transactions.findAll().stream().filter(t -> t.getOrigin() == TransactionOrigin.INVESTMENT_BUY))
-                .hasSize(1);
+        assertThat(transactions.findAllByUserIdWithDetails(owner.getId(), org.springframework.data.domain.Pageable.unpaged())
+                .getContent().stream().filter(t -> t.getOrigin() == TransactionOrigin.INVESTMENT_BUY))
+                .singleElement().satisfies(buy -> {
+                    assertThat(buy.getAccount().getId()).isEqualTo(account.getId());
+                    assertThat(buy.getAmount()).isEqualByComparingTo("1.01");
+                });
     }
 
     @Test

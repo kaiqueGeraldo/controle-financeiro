@@ -28,12 +28,12 @@ interface GoalsContextType {
 
 const GoalsContext = createContext<GoalsContextType | undefined>(undefined);
 
-export function GoalsProvider({ children }: { children: ReactNode }) {
+export function GoalsProvider({ children, active = true }: { children: ReactNode; active?: boolean }) {
   const [goals, setGoals] = useState<Goal[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
   const { user, isLoading: isLoadingUser } = useUser();
-  const userId = user?.id;
+  const userId = active ? user?.id : undefined;
   const requests = useRequestCoordinator(userId);
 
   const refreshGoals = useCallback(async () => {

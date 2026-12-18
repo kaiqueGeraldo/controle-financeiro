@@ -37,7 +37,7 @@ public class CategoryService {
     @Transactional
     public CategoryResponseDTO create(CreateCategoryDTO data, User user) {
         inventoryGuard.writer(user.getId());
-        log.info("Criando categoria: {}", data.name());
+        log.info("Criando categoria.");
         Category category = new Category();
         category.setName(data.name());
         category.setIcon(data.icon());
@@ -49,14 +49,25 @@ public class CategoryService {
         return new CategoryResponseDTO(saved);
     }
 
+    // Compras, edições e estornos mantêm a trava compartilhada até o commit.
+    // Obter a exclusiva antes da leitura impede validar uma categoria obsoleta.
+    private Category lockForChange(UUID id, User user) {
+        inventoryGuard.snapshot(user.getId());
+        return repository.findByIdAndUserId(id, user.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Categoria não encontrada"));
+    }
+
+    private void requireNoCardHistory(UUID id) {
+        if (repository.hasCardHistory(id)) {
+            throw new BusinessRuleException("Categoria com histórico de cartão não pode ser excluída nem mudar de tipo.");
+        }
+    }
+
     @Transactional
     public CategoryResponseDTO update(UUID id, CreateCategoryDTO data, User user) {
-        inventoryGuard.writer(user.getId());
-        Category category = repository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Categoria não encontrada"));
-
-        if (!category.getUser().getId().equals(user.getId())) {
-            throw new ResourceNotFoundException("Categoria não encontrada");
+        Category category = lockForChange(id, user);
+        if (category.getType() != data.type()) {
+            requireNoCardHistory(id);
         }
 
         category.setName(data.name());
@@ -81,18 +92,12 @@ public class CategoryService {
 
     @Transactional
     public void delete(UUID id, User user) {
-        inventoryGuard.writer(user.getId());
-        log.warn("Excluindo categoria ID {}", id);
-        Category category = repository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Categoria não encontrada"));
-
-        if (!category.getUser().getId().equals(user.getId())) {
-            throw new ResourceNotFoundException("Categoria não encontrada");
-        }
-
+        Category category = lockForChange(id, user);
         if (category.isSystemReserved()) {
             throw new BusinessRuleException("Esta é uma categoria vital do sistema e não pode ser excluída.");
         }
+
+        requireNoCardHistory(id);
 
         List<PlanItem> planItems = planItemRepository.findAllByCategoryId(id);
         if (!planItems.isEmpty()) {
@@ -102,7 +107,7 @@ public class CategoryService {
 
         List<Transaction> transactions = transactionRepository.findAllByCategoryId(id);
         if (!transactions.isEmpty()) {
-            log.info("Desvinculando {} transações da categoria excluída.", transactions.size());
+            log.info("Desvinculando transações da categoria.");
             for (Transaction t : transactions) {
                 t.setCategory(null);
             }

@@ -1,3 +1,4 @@
+import { onFinancialReconciliation } from "@/utils/financialReconciliation";
 import { compareOperationTime } from "@/services/temporal";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useFinanceData } from "./useFinanceData";
@@ -11,11 +12,13 @@ import {
   useRequestCoordinator,
 } from "./useRequestCoordinator";
 
+const CACHE_TTL_MS = 30_000;
+const MAX_FILTERS = 8;
+
 interface ExtractCacheData {
   transactions: Transaction[];
   summary: import("@/types").CashSummaryResponse;
-  page: number;
-  totalPages: number;
+  fetchedAt: number;
   hasMore: boolean;
 }
 
@@ -25,6 +28,7 @@ export function useExtract() {
     categories,
     refresh: refreshGlobal,
     isLoading: isLoadingGlobal,
+    error: financeError,
   } = useFinanceData();
   const { user, isLoading: isUserLoading } = useUser();
   const userId = user?.id;
@@ -33,7 +37,7 @@ export function useExtract() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [summary, setSummary] = useState<ExtractCacheData["summary"] | null>(null);
   const [isLoadingList, setIsLoadingList] = useState(true);
-  const [isFirstLoad, setIsFirstLoad] = useState(true);
+  const [loaded, setLoaded] = useState<{ owner: string; key: string } | null>(null);
   const [error, setError] = useState<Error | null>(null);
 
   const [page, setPage] = useState(0);
@@ -47,16 +51,30 @@ export function useExtract() {
   const [filterType, setFilterType] = useState<"todos" | "INCOME" | "EXPENSE" | "TRANSFER">(
     "todos",
   );
-  const [filterAccountId, setFilterAccountId] = useState<string>("todas");
+  const [accountFilter, setAccountFilter] = useState<{ owner: string; accountId: string } | null>(null);
+  const requestedAccount = accountFilter && accountFilter.owner === userId ? accountFilter.accountId : "todas";
+  const removedAccount = requestedAccount !== "todas" && !isLoadingGlobal && !financeError &&
+    !accounts.some(account => account.id === requestedAccount);
+  const filterAccountId = removedAccount ? "todas" : requestedAccount;
+  const cacheKey = `${userId}:${dateRef.getFullYear()}-${dateRef.getMonth() + 1}-${filterType}-${filterAccountId}`;
+  const sameOwner = !!userId && loaded?.owner === userId;
+  const isFiltering = sameOwner && (loaded.key !== cacheKey || (isLoadingList && requestedPage === 0));
 
-  // CAMADA DE CACHE ESTRATÉGICA
-  const extractCache = useRef<Record<string, ExtractCacheData>>({});
+  useEffect(() => {
+    if (removedAccount || (accountFilter && accountFilter.owner !== userId)) {
+      setAccountFilter(previous => previous === accountFilter ? null : previous);
+    }
+  }, [accountFilter, removedAccount, userId]);
 
+  // Keep only complete first pages. Additional pages belong to the current view.
+  const extractCache = useRef(new Map<string, ExtractCacheData>());
+  const accountIds = useMemo(() => JSON.stringify(accounts.map(account => account.id).sort()), [accounts]);
+  const knownAccounts = useRef<string | null>(null);
   const fetchExtract = useCallback(
-    async (currentPage: number, append = false, invalidateCache = false, requireSuccess = false) => {
+    async function readPage(currentPage: number, previousRows?: Transaction[], invalidateCache = false, requireSuccess = false): Promise<void> {
+      const append = previousRows !== undefined;
       if (isUserLoading || !userId) {
         setIsLoadingList(false);
-        setIsFirstLoad(false);
         return;
       }
 
@@ -68,27 +86,23 @@ export function useExtract() {
 
       const month = dateRef.getMonth() + 1;
       const year = dateRef.getFullYear();
-      const cacheKey = `${userId}:${year}-${month}-${filterType}-${filterAccountId}`;
 
-      if (invalidateCache) {
-        extractCache.current = {};
-      }
-
-      if (
-        !invalidateCache &&
-        !append &&
-        currentPage === 0 &&
-        extractCache.current[cacheKey]
-      ) {
-        const cached = extractCache.current[cacheKey];
-        setTransactions(cached.transactions);
-        setSummary(cached.summary);
-        setPage(cached.page);
-        setHasMore(cached.hasMore);
-
-        setIsLoadingList(false);
-        setIsFirstLoad(false);
-        return;
+      const cache = extractCache.current;
+      if (invalidateCache) cache.clear();
+      const cached = !append && currentPage === 0 ? cache.get(cacheKey) : undefined;
+      if (cached) {
+        cache.delete(cacheKey);
+        const age = Date.now() - cached.fetchedAt;
+        if (age >= 0 && age < CACHE_TTL_MS) {
+          cache.set(cacheKey, cached);
+          setTransactions(cached.transactions);
+          setSummary(cached.summary);
+          setPage(0);
+          setHasMore(cached.hasMore);
+          setIsLoadingList(false);
+          setLoaded({ owner: userId, key: cacheKey });
+          return;
+        }
       }
 
       const request = requests.begin("extract");
@@ -116,31 +130,35 @@ export function useExtract() {
           return;
         }
 
-        if (res?.data) {
-          const newData = res.data;
-          const globalSummary = summaryRes?.data ?? extractCache.current[cacheKey]?.summary;
-          if (!globalSummary) throw new Error("Resumo global do extrato indisponível.");
-          if (summaryRes) setSummary(summaryRes.data);
-
-          setTransactions((prev) => {
-            const updatedTransactions = append
-              ? [...prev, ...newData.content]
-              : newData.content;
-
-            extractCache.current[cacheKey] = {
-              transactions: updatedTransactions,
-              summary: globalSummary,
-              page: currentPage,
-              totalPages: newData.page.totalPages,
-              hasMore: newData.page.number < newData.page.totalPages - 1,
-            };
-
-            return updatedTransactions;
+        if (!res?.data) throw new Error("Lista do extrato indisponível.");
+        const newData = res.data;
+        const more = newData.page.number < newData.page.totalPages - 1;
+        if (previousRows) {
+          // Offset pagination can shift after an external insert. Discard the
+          // inconsistent snapshot and refresh page zero and its summary once.
+          const ids = new Set(previousRows.map(row => row.id));
+          if (newData.content.some(row => ids.has(row.id))) {
+            return readPage(0, undefined, true);
+          }
+          setTransactions(current => [...current, ...newData.content]);
+        } else {
+          if (!summaryRes?.data) throw new Error("Resumo global do extrato indisponível.");
+          if (cache.size >= MAX_FILTERS) {
+            const oldest = cache.keys().next();
+            if (!oldest.done) cache.delete(oldest.value);
+          }
+          cache.set(cacheKey, {
+            transactions: newData.content,
+            summary: summaryRes.data,
+            fetchedAt: Date.now(),
+            hasMore: more,
           });
-
-          setHasMore(newData.page.number < newData.page.totalPages - 1);
-          setPage(currentPage);
+          setTransactions(newData.content);
+          setSummary(summaryRes.data);
+          setLoaded({ owner: userId, key: cacheKey });
         }
+        setHasMore(more);
+        setPage(currentPage);
       } catch (error: unknown) {
         if (request.isCurrent() && !isAbortError(error)) {
           setError(
@@ -154,12 +172,12 @@ export function useExtract() {
       } finally {
         if (request.isCurrent()) {
           setIsLoadingList(false);
-          setIsFirstLoad(false);
         }
         request.finish();
       }
     },
     [
+      cacheKey,
       dateRef,
       filterType,
       filterAccountId,
@@ -169,32 +187,51 @@ export function useExtract() {
     ],
   );
 
-  // Listener para filtros de navegação
+  const lastQuery = useRef<typeof fetchExtract | null>(null);
+  // Only session changes discard the mounted rows before replacement data arrives.
   useEffect(() => {
-    extractCache.current = {};
+    requests.invalidate("extract");
+    extractCache.current.clear();
+    knownAccounts.current = null;
+    lastQuery.current = null;
+    setLoaded(null);
     setTransactions([]);
+  }, [userId, isUserLoading, requests]);
+
+  useEffect(() => {
+    const validAccounts = !isLoadingGlobal && !financeError;
+    const changed = validAccounts && knownAccounts.current !== null && knownAccounts.current !== accountIds;
+    if (validAccounts) knownAccounts.current = accountIds;
+    // A change to a different account invalidates the other tabs, but the
+    // selected account still has the same query and ownership.
+    if (changed) extractCache.current.clear();
+    if (lastQuery.current === fetchExtract && (!changed || filterAccountId !== "todas")) return;
+    lastQuery.current = fetchExtract;
     setSummary(null);
     setPage(0);
     setHasMore(false);
     setSelectedTransactionId(null);
-    setIsFirstLoad(true);
-    fetchExtract(0, false);
-  }, [userId, fetchExtract]);
+    void fetchExtract(0);
+  }, [accountIds, fetchExtract, filterAccountId, isLoadingGlobal, financeError]);
 
   // Listener de Mutações Globais (Nova Transação vinda do Modal Superior)
   useEffect(() => {
     const handleRefresh = () => {
       setPage(0);
-      fetchExtract(0, false, true); // True = Explode o cache
+      void fetchExtract(0, undefined, true);
     };
     window.addEventListener("refreshExtract", handleRefresh);
-    return () => window.removeEventListener("refreshExtract", handleRefresh);
+    const unsubscribe = onFinancialReconciliation(() => fetchExtract(0, undefined, true, true));
+    return () => {
+      window.removeEventListener("refreshExtract", handleRefresh);
+      unsubscribe();
+    };
   }, [fetchExtract]);
 
   const loadMore = () => {
-    if (hasMore && !isLoadingList) {
+    if (hasMore && !isLoadingList && !isFiltering) {
       const nextPage = page + 1;
-      fetchExtract(nextPage, true);
+      fetchExtract(nextPage, transactions);
     }
   };
 
@@ -228,6 +265,7 @@ export function useExtract() {
   const { mutate: deleteTransactionOptimistic } = useOptimisticMutation({
     mutationFn: (id: string) => transactionService.delete(id),
     onMutate: (id) => {
+      extractCache.current.clear();
       const index = transactions.findIndex((transaction) => transaction.id === id);
       const deletedTransaction =
         index >= 0 ? transactions[index] : undefined;
@@ -257,7 +295,7 @@ export function useExtract() {
           return restored;
         });
       }
-      await fetchExtract(0, false, true);
+      await fetchExtract(0, undefined, true);
     },
     onSuccess: () => {
       refreshGlobal();
@@ -274,6 +312,7 @@ export function useExtract() {
     }) => transactionService.update(data.id, data.payload),
 
     onMutate: ({ id, payload }) => {
+      extractCache.current.clear();
       const previousTransaction = transactions.find(
         (transaction) => transaction.id === id,
       );
@@ -306,7 +345,7 @@ export function useExtract() {
           ),
         );
       }
-      await fetchExtract(0, false, true);
+      await fetchExtract(0, undefined, true);
     },
     onSuccess: () => {
       refreshGlobal();
@@ -317,16 +356,16 @@ export function useExtract() {
   });
 
   return {
-    groupedTransactions,
-    summary,
+    groupedTransactions: sameOwner ? groupedTransactions : [],
+    summary: sameOwner && !isFiltering ? summary : null,
     accounts,
     categories,
-    isInitialLoading: isFirstLoad || isLoadingGlobal,
-    isFiltering: isLoadingList && !isFirstLoad && requestedPage === 0,
+    isInitialLoading: isLoadingGlobal || isUserLoading || (!!userId && !sameOwner && !error),
+    isFiltering,
     isLoadingMore: isLoadingList && requestedPage > 0,
-    error,
-    retry: () => fetchExtract(0, false, true),
-    reconcile: () => fetchExtract(0, false, true, true),
+    error: financeError ?? error,
+    retry: () => financeError ? refreshGlobal() : fetchExtract(0, undefined, true),
+    reconcile: () => fetchExtract(0, undefined, true, true),
     hasMore,
     loadMore,
     filters: {
@@ -339,13 +378,15 @@ export function useExtract() {
       accountId: filterAccountId,
     },
     setFilterType,
-    setFilterAccountId,
+    setFilterAccountId: (accountId: string) => setAccountFilter(
+      userId && accountId !== "todas" ? { owner: userId, accountId } : null,
+    ),
     changeMonth,
     selectedTransactionId,
     setSelectedTransactionId,
-    selectedTransaction: transactions.find(
+    selectedTransaction: sameOwner && !isFiltering ? transactions.find(
       (t) => t.id === selectedTransactionId,
-    ),
+    ) : undefined,
     deleteTransaction: async (id: string) => {
       await deleteTransactionOptimistic(id);
     },

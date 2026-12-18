@@ -33,10 +33,10 @@ class EmptyDatabaseMigrationIntegrationTest {
     @Test
     void emptyDatabaseRunsEveryMigrationOnceAndHibernateValidateStarts() {
         assertThat(sql.queryForObject(
-                "select count(*) from flyway_schema_history where success", Integer.class)).isEqualTo(16);
+                "select count(*) from flyway_schema_history where success", Integer.class)).isEqualTo(17);
         assertThat(sql.queryForList(
                 "select version from flyway_schema_history where success order by installed_rank", String.class))
-                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17");
         assertThat(sql.queryForObject(
                 "select count(*) from information_schema.tables where table_schema=? and table_name='shedlock'",
                 Integer.class, EmptyMigrationTestInitializer.SCHEMA)).isOne();
@@ -52,7 +52,7 @@ class EmptyDatabaseMigrationIntegrationTest {
         var rerun = Cf017PostgresSupport.flyway(EmptyMigrationTestInitializer.SCHEMA).migrate();
         assertThat(rerun.migrationsExecuted).isZero();
         assertThat(sql.queryForObject(
-                "select count(*) from flyway_schema_history where success", Integer.class)).isEqualTo(16);
+                "select count(*) from flyway_schema_history where success", Integer.class)).isEqualTo(17);
     }
 
     @Test
@@ -73,6 +73,7 @@ class EmptyDatabaseMigrationIntegrationTest {
         copyMigration("V14__goal_history_recorded_instant.sql", alteredMigrations);
         copyMigration("V15__onboarding_draft.sql", alteredMigrations);
         copyMigration("V16__onboarding_application.sql", alteredMigrations);
+        copyMigration("V17__credit_card_archive.sql", alteredMigrations);
         Files.writeString(v2, System.lineSeparator() + "SELECT 1;" + System.lineSeparator(),
                 StandardOpenOption.APPEND);
 
@@ -115,7 +116,7 @@ class EmptyDatabaseMigrationIntegrationTest {
         }
 
         var recovered = Cf017PostgresSupport.flyway(schema).migrate();
-        assertThat(recovered.migrationsExecuted).isEqualTo(15);
+        assertThat(recovered.migrationsExecuted).isEqualTo(16);
         Cf017PostgresSupport.flyway(schema).validate();
     }
 
