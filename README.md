@@ -45,7 +45,7 @@ Aguarde a mensagem `accepting connections` do último comando. Execute novamente
 ```powershell
 $env:JWT_SECRET = node -p "require('node:crypto').randomBytes(48).toString('hex')"
 $env:SERVER_ADDRESS = '127.0.0.1'
-$env:PORT = '8080'
+$env:SERVER_PORT = '8080'
 $env:FRONT_URL = 'http://127.0.0.1:3000'
 $env:APP_OPERATIONS_WRITERS_ENABLED = 'true'
 $env:APP_OPERATIONS_JOBS_ENABLED = 'false'
