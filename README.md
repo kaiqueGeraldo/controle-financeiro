@@ -148,3 +148,11 @@ Guarde credenciais, backups, planilhas e evidências com dados pessoais fora do 
 ## Licença
 
 Distribuído sob a [licença MIT](LICENSE).
+
+## Publicação após a CI
+
+A branch main executa smoke e expanded antes de required. O job publish fica restrito a push na main com required aprovado e variável de repositório `CF_AUTO_DEPLOY=true`. Mantenha os gatilhos diretos dos provedores desligados. Proteja a main e limite o ambiente GitHub Production à main. No ambiente, configure RAILWAY_TOKEN para o projeto de produção e VERCEL_TOKEN com escopo da equipe. Na Vercel, limite BACKEND_API_URL e BFF_UPSTREAM_ACCESS_KEY a Production. Nunca inclua valores nos commits.
+
+A primeira comparação usa a versão de produção 8f9c5853. As seguintes usam o histórico de publicações bem-sucedidas do GitHub Actions. A API usa o JAR da expanded da mesma execução e tentativa, com verificação de SHA-256 durante o empacotamento. Mudança nas migrations exige revisão e atualização explícita da árvore aprovada. A Vercel compila o frontend do commit verificado e recebe o domínio após conferir a proteção de acesso. PRs e disparos manuais de diagnóstico não publicam.
+
+A promoção entre provedores não é atômica. Se houver falha, desligue CF_AUTO_DEPLOY, confira os IDs ativos e restaure a imagem anterior da API e o deployment anterior do site conforme necessário. Não reverta dados automaticamente. Antes de liberar a primeira execução valide as permissões e confira os destinos, o acesso protegido, as sondas e o login após a promoção.

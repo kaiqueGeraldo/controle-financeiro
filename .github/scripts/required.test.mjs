@@ -8,7 +8,7 @@ import {evaluateRequired,jobRequirements} from './required.mjs';
 const root=path.resolve(import.meta.dirname,'../..'),cli=path.join(import.meta.dirname,'required.mjs');
 const modes=[['push',''],['pull_request',''],['workflow_dispatch','smoke'],['workflow_dispatch','expanded']];
 // Expectations come from the review contract, independently of the evaluator.
-const mandatory=(event,suite)=>event==='workflow_dispatch'&&suite==='expanded'?['windows-native','linux','expanded']:['windows-native','linux'];
+const mandatory=(event,suite)=>event==='push'||suite==='expanded'?['windows-native','linux','expanded']:['windows-native','linux'];
 const good=(event,suite)=>Object.fromEntries(['windows-native','linux','expanded'].map(job=>[job,{result:mandatory(event,suite).includes(job)?'success':'skipped'}]));
 const evaluate=(needs,event,suite)=>evaluateRequired(JSON.stringify(needs),event,suite);
 
@@ -17,7 +17,7 @@ test('every configured mode approves only its complete mandatory success set',()
  for(const [event,suite] of modes){
   const result=evaluate(good(event,suite),event,suite);
   assert.equal(result.approved,true);assert.deepEqual(result.required,mandatory(event,suite));
-  assert.deepEqual(result.notApplicable,suite==='expanded'?[]:['expanded']);
+  assert.deepEqual(result.notApplicable,event==='push'||suite==='expanded'?[]:['expanded']);
  }
 });
 test('each mandatory failure, cancellation, skip, unknown and absent result rejects in every mode',()=>{
@@ -43,9 +43,9 @@ test('Windows and Linux mixed results and multiple failures reject explicitly',(
 test('expanded skip is allowed only when explicitly not applicable; missing is never an exception',()=>{
  for(const [event,suite] of modes){
   const needs=good(event,suite);delete needs.expanded;assert.equal(evaluate(needs,event,suite).approved,false);
-  needs.expanded={result:'skipped'};assert.equal(evaluate(needs,event,suite).approved,suite!=='expanded');
+  needs.expanded={result:'skipped'};assert.equal(evaluate(needs,event,suite).approved,event!=='push'&&suite!=='expanded');
   needs.expanded={result:'failure'};assert.equal(evaluate(needs,event,suite).approved,false);
-  needs.expanded={result:'success'};assert.equal(evaluate(needs,event,suite).approved,suite==='expanded');
+  needs.expanded={result:'success'};assert.equal(evaluate(needs,event,suite).approved,event==='push'||suite==='expanded');
  }
 });
 test('empty, malformed, scalar, array and unexpected job payloads reject conservatively',()=>{
@@ -97,7 +97,7 @@ test('execution and package remain behind Windows; expanded completes before agg
  assert.match(jobs['windows-native'],/ci\.mjs windows-native/);assert.match(jobs.linux,/ci\.mjs all/);
  assert.match(jobs.linux,/name: tested-package-\$\{\{ github.sha \}\}/);
  assert.doesNotMatch(jobs.linux.split('name: tested-package-')[0].split('uses: actions\/upload-artifact@v4').at(-1),/if: always/);
- assert.match(jobs.expanded,/^    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'expanded'$/m);
+ assert.match(jobs.expanded,/^    if: github.event_name == 'push' \|\| \(github.event_name == 'workflow_dispatch' && inputs.suite == 'expanded'\)$/m);
  assert.match(jobs.expanded,/CF034_SUITE: expanded/);
  assert.match(text,/push:\n    branches: \[main\]/);assert.match(text,/pull_request:\n    branches: \[main\]/);assert.match(text,/options: \[smoke, expanded, diagnostic\]/);
 });

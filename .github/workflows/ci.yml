@@ -46,7 +46,7 @@ jobs:
           $runtime = Join-Path (Split-Path $env:GITHUB_WORKSPACE -Parent) "controle-financeiro-runtimes/CF-034/${{ github.run_id }}-${{ github.run_attempt }}-windows-native"
           "CF034_OUT=$runtime" >> $env:GITHUB_ENV
       - name: Verify selection and report contracts
-        run: node --test .github/scripts/ci.test.mjs .github/scripts/suites.test.mjs .github/scripts/sanitize.test.mjs .github/scripts/required.test.mjs .github/scripts/zoom-coverage.test.mjs .github/scripts/paths.test.mjs .github/scripts/components.test.mjs .github/scripts/wrapper-diagnostics.test.mjs
+        run: node --test .github/scripts/ci.test.mjs .github/scripts/suites.test.mjs .github/scripts/sanitize.test.mjs .github/scripts/required.test.mjs .github/scripts/release.test.mjs .github/scripts/zoom-coverage.test.mjs .github/scripts/paths.test.mjs .github/scripts/components.test.mjs .github/scripts/wrapper-diagnostics.test.mjs
       - name: Execute mandatory Windows native contracts, zero skips
         run: node .github/scripts/ci.mjs windows-native "$env:GITHUB_WORKSPACE" "$env:CF034_OUT"
       - name: Collect sanitized diagnosis even on failure
@@ -94,7 +94,7 @@ jobs:
       - name: Set canonical external runtime path
         run: echo "CF034_OUT=$(dirname "$GITHUB_WORKSPACE")/controle-financeiro-runtimes/CF-034/${{ github.run_id }}-${{ github.run_attempt }}-required" >> "$GITHUB_ENV"
       - name: Verify gate failure propagation and report contracts
-        run: node --test .github/scripts/ci.test.mjs .github/scripts/suites.test.mjs .github/scripts/sanitize.test.mjs .github/scripts/required.test.mjs .github/scripts/zoom-coverage.test.mjs .github/scripts/paths.test.mjs .github/scripts/components.test.mjs .github/scripts/wrapper-diagnostics.test.mjs
+        run: node --test .github/scripts/ci.test.mjs .github/scripts/suites.test.mjs .github/scripts/sanitize.test.mjs .github/scripts/required.test.mjs .github/scripts/release.test.mjs .github/scripts/zoom-coverage.test.mjs .github/scripts/paths.test.mjs .github/scripts/components.test.mjs .github/scripts/wrapper-diagnostics.test.mjs
       - name: Lint, types, tests, build, PostgreSQL, integrated E2E, package
         run: node .github/scripts/ci.mjs all "$GITHUB_WORKSPACE" "$CF034_OUT"
       - name: Collect sanitized diagnosis even on failure
@@ -126,7 +126,7 @@ jobs:
           retention-days: 7
 
   expanded:
-    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'expanded'
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.suite == 'expanded')
     needs: linux
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -249,3 +249,52 @@ jobs:
           NEEDS_JSON: ${{ toJSON(needs) }}
           CF_REQUIRED_SUITE: ${{ inputs.suite }}
         run: node .github/scripts/required.mjs
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.required.result == 'success' && vars.CF_AUTO_DEPLOY == 'true'
+    needs: required
+    permissions:
+      contents: read
+      deployments: read
+    environment: Production
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: production-finance
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          name: expanded-tested-package-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}
+          path: ${{ runner.temp }}/verified
+      - name: Check revision and package
+        run: node .github/scripts/release.mjs prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Install deployment clients
+        if: env.PUBLISH_API == 'true' || env.PUBLISH_WEB == 'true'
+        run: npm install --prefix "$RUNNER_TEMP/clients" --no-fund --no-audit @railway/cli@5.71.0 vercel@65.14.0
+      - name: Check production configuration
+        if: env.PUBLISH_WEB == 'true'
+        run: node .github/scripts/release.mjs check-web
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      - name: Release verified API
+        if: env.PUBLISH_API == 'true'
+        run: node .github/scripts/release.mjs api
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+      - name: Stage and promote protected frontend
+        if: env.PUBLISH_WEB == 'true'
+        run: node .github/scripts/release.mjs web
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
