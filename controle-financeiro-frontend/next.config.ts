@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // setAuthCookie receives the session token. Keep action arguments out of dev logs.
+  logging: { serverFunctions: false },
   // Keep the isolated source snapshot immutable when browser tests start next dev.
   ...(process.env.CF_SOURCE_ROOT
     ? { agentRules: false, experimental: { agentUpgrade: false as const } }

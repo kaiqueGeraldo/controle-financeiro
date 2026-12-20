@@ -1,294 +1,150 @@
-# 💰 Controle Financeiro & Life Tracking
+# Controle Financeiro
 
-Um ecossistema completo (SaaS) para gestão de patrimônio, controle de fluxo de caixa, rastreamento de hábitos e metas financeiras. Construído com arquitetura de Monólito Modular, foco em resiliência de dados e uma UX fluida e otimista.
+Aplicação web para acompanhar contas, cartões, investimentos, metas e hábitos. O painel separa o que já movimentou dinheiro do que está previsto. O extrato e o resumo anual ajudam a conferir de onde veio cada valor.
 
-![Java](https://img.shields.io/badge/Java-21-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white)
-![Spring Boot](https://img.shields.io/badge/Spring_Boot-3-6DB33F?style=for-the-badge&logo=spring-boot&logoColor=white)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-316192?style=for-the-badge&logo=postgresql&logoColor=white)
-![Next.js](https://img.shields.io/badge/Next.js-black?style=for-the-badge&logo=next.js&logoColor=white)
-![TailwindCSS](https://img.shields.io/badge/Tailwind_CSS-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white)
-![TypeScript](https://img.shields.io/badge/TypeScript-007ACC?style=for-the-badge&logo=typescript&logoColor=white)
+[Início local](#início-local) · [Primeiro uso](#primeiro-uso) · [Arquitetura](#arquitetura) · [Testes](#testes) · [Operação](#operação) · [Licença](LICENSE)
 
----
+## Como ler os números
 
-## 📌 Visão Geral
+Imagine uma conta com **R$ 1.000** e uma meta de viagem com **R$ 200** reservados nessa conta. O saldo continua em R$ 1.000. O valor disponível para outros usos passa a R$ 800. Ao transferir R$ 100 livres para outra conta sua, os saldos ficam em R$ 900 e R$ 100. O caixa consolidado continua em R$ 1.000.
 
-Diferente de gerenciadores financeiros convencionais, este projeto unifica a **saúde financeira** com o **desenvolvimento pessoal**. O sistema não apenas controla saldo bancário e faturas de cartão, mas também acompanha a execução de hábitos (inspirado na metodologia "Atomic Habits") e o progresso de metas de curto e longo prazo.
+| Pergunta | Onde conferir | O que observar |
+| --- | --- | --- |
+| Quanto tenho hoje? | Dashboard e Minhas Contas | Saldos, investimentos avaliados e contas ativas ou arquivadas. |
+| Quanto entrou e saiu? | Extrato | Data, conta, origem, transferências e distinção entre previsto e realizado. |
+| O que consumi no cartão? | Cartões de Crédito | Compras, parcelas, estornos, vencimentos, pagamentos e limite disponível. A compra registra consumo. Pagar a fatura movimenta caixa sem repetir esse consumo. |
+| Quanto ainda posso reservar? | Metas e Investimentos | Fonte da reserva, disponibilidade, aportes e avaliações. Uma reserva já está contida no ativo de origem. |
+| Como acompanhar o mês? | Planejamento, Hábitos e Resumo Anual | Previsões, vencimentos, progresso e comparação entre períodos. |
 
----
+**Cobertura parcial** indica que os registros conhecidos podem representar só parte do período. Ao exportar o extrato, confira as abas **Resumo**, **Movimentações**, **Cartões**, **Cobertura** e **Dados completos**. As duas últimas ajudam a identificar lacunas e conferir os efeitos individuais no caixa.
 
-## 🛠️ Stack Tecnológica
+## Início local
 
-### Backend (API)
+Use **JDK 21**, **Node.js 24** com npm, **Docker** com contêineres Linux e **PowerShell 7**. Os exemplos partem da raiz do repositório em dois terminais novos, sem configurações de produção herdadas. O [Maven Wrapper](controle-financeiro-backend/.mvn/wrapper/maven-wrapper.properties) baixa o Maven na primeira execução.
 
-**Linguagem & Framework**
-- Java 21
-- Spring Boot 3
+### 1. Banco e API
 
-**Banco de Dados**
-- PostgreSQL 15 (via Docker)
+O exemplo cria um PostgreSQL 17 descartável com porta restrita à máquina local. A senha e a chave JWT são aleatórias e ficam no ambiente do terminal. Mantenha esse terminal aberto para reiniciar a API com o mesmo banco. **Parar o contêiner apaga o banco de demonstração.** Use exclusivamente dados fictícios.
 
-**ORM & Segurança**
-- Spring Data JPA (Hibernate)
-- Spring Security (JWT)
+```powershell
+Set-Location controle-financeiro-backend
+$env:DB_HOST = '127.0.0.1'
+$env:DB_PORT = '55432'
+$env:DB_NAME = 'financas_demo'
+$env:DB_USERNAME = 'financas_demo'
+$env:DB_PASSWORD = node -p "require('node:crypto').randomBytes(32).toString('hex')"
+$env:POSTGRES_PASSWORD = $env:DB_PASSWORD
 
-**Gerenciamento de Crons**
-- ShedLock (Prevenção de concorrência em microsserviços)
-
-**Integrações**
-- Brapi API (Cotações de mercado)
-- JavaMailSender (Notificações)
-
----
-
-### Frontend (Web)
-
-**Framework**
-- Next.js (App Router)
-- React
-
-**Linguagem & Estilização**
-- TypeScript
-- TailwindCSS
-
-**Animações**
-- Framer Motion (Micro-interações e Layout Animations)
-
-**Gerenciamento de Estado**
-- Context API
-- Custom Hooks (Optimistic Updates)
-
----
-
-## ✨ Principais Funcionalidades & Regras de Negócio
-
-### 💳 Cartões de Crédito e Faturas Inteligentes
-
-Lógica complexa de processamento de faturas:
-
-- Fechamento dinâmico baseado em fusos horários
-- Cálculo em tempo real de limites
-- Suporte a rolagem de saldo devedor
-- Adiantamento de faturas
-- Compras parceladas vinculadas a Invoices futuros
-
----
-
-### 🎯 Metas & Checklist Financeiro
-
-As metas podem ser:
-
-- Numéricas (ex: Ler X livros)
-- Monetárias
-
-Metas monetárias suportam um **Checklist de Compras**, onde o valor de itens adquiridos é deduzido automaticamente da meta principal.
-
-O sistema conta com:
-
-**Estorno Inteligente**
-- Se uma meta ou item é deletado, o valor volta com segurança e rastreabilidade para a conta bancária original.
-
----
-
-### ⚡ Hábitos (Modelo "Atomic Habits")
-
-Rastreamento de hábitos com frequências flexíveis:
-
-- Diário
-- Meta semanal
-
-O sistema possui uma **engine de CronJob** rodando de madrugada para avaliar o cumprimento.
-
-Inclui também:
-
-**Perdão Automático**
-- Se o usuário esquecer um dia (mas cumpriu no anterior), a ofensiva é protegida para incentivar a consistência.
-
----
-
-### 📈 Investimentos
-
-Gestão de carteira de:
-
-- Renda Fixa
-- Renda Variável
-- Ações
-- FIIs
-- Cripto
-
-As cotações são atualizadas de forma **assíncrona** via integração com a **Brapi**.
-
-Cálculos automáticos:
-
-- Preço Médio
-- Lucro
-- Proventos
-
----
-
-### 📊 Planejamento e Resumo Anual
-
-Funcionalidades:
-
-- Previsão de despesas e receitas do mês
-- Status dinâmicos:
-  - Pendente
-  - Guardado
-  - Pago
-
-Também inclui:
-
-- Visão consolidada do ano
-- Comparativo de crescimento ano-a-ano do patrimônio
-- Exportação de relatórios em Excel
-- Bloco de notas anual para insights de vida
-
----
-
-## 🗂️ Arquitetura e Padrões (Monólito Modular)
-
-O backend segue princípios de **Domain-Driven Design (DDD)** focado na isolação de domínios.
-
-Todas as operações financeiras utilizam controle transacional rigoroso com:
-
-```
-@Transactional
+docker run --detach --rm --name cf-demo-pg --publish 127.0.0.1:55432:5432 --env POSTGRES_USER=financas_demo --env POSTGRES_DB=financas_demo --env POSTGRES_PASSWORD postgres:17-alpine
+if ($LASTEXITCODE) { throw 'Não foi possível criar o banco de demonstração' }
+docker exec cf-demo-pg pg_isready -h 127.0.0.1 -U financas_demo -d financas_demo
 ```
 
-Garantindo propriedades **ACID**.
+Aguarde a mensagem `accepting connections` do último comando. Execute novamente apenas o `docker exec` se o servidor ainda estiver iniciando. No mesmo terminal, execute o trecho abaixo. O perfil padrão aplica as [migrações Flyway](controle-financeiro-backend/src/main/resources/db/migration) ao banco vazio e o Hibernate valida o esquema.
 
----
-
-## 📂 Estrutura de Pastas
-
-```
-/ (Monorepo Root)
-├── backend/
-│   ├── src/main/java/com/controlefinanceiro/api
-│   │   ├── controller     # Endpoints REST
-│   │   ├── domain         # Entidades, DTOs e Regras de Negócio
-│   │   │   ├── account
-│   │   │   ├── card
-│   │   │   ├── goal
-│   │   │   ├── habit
-│   │   │   ├── investment
-│   │   │   └── transaction
-│   │   ├── infra          # Configurações (Security, JWT, Mail, ShedLock)
-│   │   └── service        # Casos de uso pesados e Cron Jobs
-│
-├── frontend/
-│   ├── src/
-│   │   ├── app            # Rotas do Next.js
-│   │   ├── components     # UI Reutilizável
-│   │   ├── contexts       # Contextos globais
-│   │   ├── hooks          # Regras de apresentação
-│   │   └── services       # Comunicação com API
-│
-└── docker-compose.yml
+```powershell
+$env:JWT_SECRET = node -p "require('node:crypto').randomBytes(48).toString('hex')"
+$env:SERVER_ADDRESS = '127.0.0.1'
+$env:SERVER_PORT = '8080'
+$env:FRONT_URL = 'http://127.0.0.1:3000'
+$env:APP_OPERATIONS_WRITERS_ENABLED = 'true'
+$env:APP_OPERATIONS_JOBS_ENABLED = 'false'
+$env:BRAPI_TOKEN = 'demo-local'
+$env:RESEND_API_KEY = 'demo-local'
+$env:EMAIL_RESEND = 'demo@example.invalid'
+$env:RESEND_SINGLE_DELIVERY = 'true'
+$env:RESEND_ALLOWED_RECIPIENT = $null
+.\mvnw.cmd spring-boot:run
 ```
 
----
+Os valores de demonstração permitem iniciar sem credenciais dos provedores. Cotações externas e recuperação por e-mail ficam fora deste roteiro. Em Linux ou macOS, use as mesmas variáveis exportadas no shell e `sh ./mvnw spring-boot:run`.
 
-## 🛢️ Modelo de Dados (Schema Core)
+### 2. Interface web
 
-As tabelas comunicam-se de maneira relacional e escalável.
+No segundo terminal, confira a prontidão da API e inicie o Next.js.
 
-**users, accounts, categories**
-- Estrutura base de perfis e caixas
-
-**transactions**
-- Fluxo de caixa real (entradas e saídas)
-
-**credit_cards, invoices, card_transactions**
-- Ecossistema de compras no crédito
-
-**monthly_plans, plan_items**
-- Orçamentos fixos
-
-**goals, goal_items, goal_history**
-- Rastreio de metas e aquisições
-
-**investments, invest_transactions**
-- Carteira de ativos
-
-**habits, habit_logs**
-- Engine de repetição de hábitos
-
-**shedlock**
-- Controle de concorrência para cron jobs
-
----
-
-## 🚀 Como Executar Localmente
-
-### Pré-requisitos
-
-- Docker
-- Docker Compose
-- Java 21+
-- Maven
-- Node.js 18+
-
----
-
-### 1️⃣ Subir Infraestrutura (Banco de Dados)
-
-Na raiz do projeto:
-
-```bash
-docker-compose up -d
+```powershell
+Invoke-RestMethod http://127.0.0.1:8080/ops/health/readiness
+Set-Location controle-financeiro-frontend
+$env:BACKEND_API_URL = 'http://127.0.0.1:8080'
+npm ci
+npm run dev -- --hostname 127.0.0.1 --port 3000
 ```
 
-O banco rodará em:
+Abra [a tela de acesso](http://127.0.0.1:3000/auth). Use o mesmo endereço durante todo o teste para manter a origem e os cookies consistentes.
 
-- PostgreSQL → `5432`
-- PgAdmin → `5050` (opcional)
+### Primeiro uso
 
----
+1. Crie uma conta de teste. Na configuração inicial, cadastre os saldos de duas contas e confirme o resumo.
+2. Registre uma transferência sem taxa e confira os dois lados no extrato. O caixa consolidado deve permanecer igual.
+3. Crie uma meta, reserve parte do saldo e compare o disponível com o saldo da conta.
+4. Exporte o período, confira as cinco abas e entre novamente para verificar a persistência.
 
-### 2️⃣ Rodar o Backend (API)
+Para encerrar, pressione Ctrl+C nos dois terminais. Quando quiser descartar os dados da demonstração, execute `docker stop cf-demo-pg` e feche os terminais.
 
-```bash
-cd backend
-./mvnw spring-boot:run
+## Arquitetura
+
+```mermaid
+flowchart LR
+    UI["Navegador · React"] -->|"Mesma origem · /api/*"| BFF["Next.js · BFF"]
+    BFF -->|"Bearer da sessão"| API["Spring Boot · API"]
+    API -->|"JPA e JDBC"| PG[("PostgreSQL")]
+    API -.->|"Cotações"| BRAPI["BRAPI"]
+    API -.->|"E-mail"| Resend["Resend"]
+    Flyway["Flyway"] -->|"Migrações versionadas"| PG
 ```
 
-API disponível em:
+| Camada | Responsabilidade | Pontos de entrada |
+| --- | --- | --- |
+| Interface | Next.js 16, React 19, TypeScript e Tailwind CSS 4. Telas, filtros, formulários e estado da experiência de uso. | [Telas](controle-financeiro-frontend/src/screens) · [Componentes](controle-financeiro-frontend/src/components) |
+| BFF | Intermedia a comunicação com a API. Usa o cookie de sessão HTTP-only e encaminha o token de autenticação. | [Rotas](controle-financeiro-frontend/src/app/api) · [Sessão](controle-financeiro-frontend/src/actions/authActions.ts) |
+| API | Java 21 e Spring Boot 4. Autoriza operações, aplica as regras financeiras e coordena as transações. | [Controladores](controle-financeiro-backend/src/main/java/com/controlefinanceiro/api/controller) · [Serviços](controle-financeiro-backend/src/main/java/com/controlefinanceiro/api/service) |
+| Persistência | PostgreSQL, Flyway e Hibernate. O esquema evolui por scripts versionados. | [Configuração padrão](controle-financeiro-backend/src/main/resources/application.yml) · [Migrações](controle-financeiro-backend/src/main/resources/db/migration) |
 
-```
-http://localhost:8080
-```
+A referência de calendário é `America/Sao_Paulo`. Ao alterar filtros de data, parcelas ou exportações, valide também viradas de mês e o comportamento em outros fusos.
 
----
+## Testes
 
-### 3️⃣ Rodar o Frontend (Web)
+Execute os comandos na pasta indicada. Para os testes integrados, use bancos isolados e deixe o Docker disponível. Alguns testes Java coordenam o navegador e exigem a preparação descrita no fluxo de CI.
 
-Em outro terminal:
+| Pasta | Comando | Verificação |
+| --- | --- | --- |
+| `controle-financeiro-frontend` | `npm run lint` e `npm run typecheck` | Análise estática e tipos |
+| `controle-financeiro-frontend` | `npm run test:unit` | Contratos unitários e temporais |
+| `controle-financeiro-frontend` | `npm run test:component` | Componentes com Vitest e Testing Library |
+| `controle-financeiro-frontend` | `npm run build` | Compilação de produção |
+| `controle-financeiro-backend` | `.\mvnw.cmd -Dtest=DateUtilTest test` | Exemplo de teste Java isolado |
+| Raiz | `node --test .github/scripts/required.test.mjs` | Agregação dos resultados obrigatórios |
 
-```bash
-cd frontend
-npm install
-npm run dev
-```
+Em **Actions → CI integrated gates → Run workflow**, selecione a referência e o modo. O [workflow](.github/workflows/ci.yml) define os caminhos que disparam a validação em PRs e na main.
 
-Aplicação disponível em:
+- **smoke** cobre os testes principais e as jornadas rápidas.
+- **expanded** inclui os cenários adicionais de integração e navegador. Use este modo para conferir uma versão candidata.
+- **diagnostic** ajuda a investigar falhas específicas. O aceite depende das verificações obrigatórias do modo de entrega.
 
-```
-http://localhost:3000
-```
+Consulte o [executor](.github/scripts/ci.mjs) para reproduzir a preparação de dependências, o isolamento dos artefatos e a seleção por plataforma.
 
----
+## Operação
 
-## 📌 Roadmap Futuro
+### Publicação
 
-- Dashboard avançado com gráficos
-- Sistema de notificações
-- Aplicativo Mobile (React Native)
-- Integração com Open Banking
-- Exportação de relatórios avançados
+1. Confira a revisão testada e o hash do JAR. A [receita de release](controle-financeiro-backend/Dockerfile.release) descreve o empacotamento do artefato.
+2. Preserve um backup recuperável e teste a restauração em um banco isolado. Aplique as migrações com um executor dedicado e valide os checksums.
+3. No [perfil adoption](controle-financeiro-backend/src/main/resources/application-adoption.yml), a API inicia com Flyway e inicialização SQL desativados, Hibernate em `validate`, escritas e rotinas agendadas fechadas. Verifique também as variáveis externas, que podem sobrescrever o arquivo.
+4. Configure `FRONT_URL` com a origem autorizada. Na Vercel, restrinja `BACKEND_API_URL` e `BFF_UPSTREAM_ACCESS_KEY` ao ambiente Production. A chave do BFF identifica a aplicação na borda da API. O JWT identifica o usuário. Mantenha ambos fora dos logs e a chave de serviço fora do cliente.
+5. Confira o destino efetivo do domínio, o bloqueio direto da API e o isolamento dos previews. Libere escritas com `APP_OPERATIONS_WRITERS_ENABLED=true` só após validar as permissões de banco e a conectividade privada. Teste login, persistência e exportação por HTTPS com dados sintéticos.
 
----
+### Diagnóstico rápido
 
-## 📄 Licença
+| Sintoma | Conferência |
+| --- | --- |
+| Liveness 200 e readiness 503 | `/ops/health/liveness` verifica o processo. `/ops/health/readiness` exige escrita liberada, aplicação pronta e conexão válida com o banco. Em manutenção, 503 é esperado. |
+| A página abre, mas a API retorna 403 em HTML | Confira o deployment associado ao domínio e a configuração de origem do BFF. Um domínio antigo pode servir outra versão da interface. Preserve o bloqueio na borda. |
+| Rotinas automáticas paradas | Verifique `APP_OPERATIONS_JOBS_ENABLED`, a liberação de escritas e as permissões do ShedLock. Avalie as cotas da BRAPI antes de ativar cotações recorrentes. |
+| E-mails não chegam | Confira o remetente e as restrições do Resend. Com `RESEND_SINGLE_DELIVERY=true` e destinatário permitido vazio, os envios ficam bloqueados, inclusive a recuperação de senha. |
 
-Projeto desenvolvido para fins de estudo e evolução técnica.
+Guarde credenciais, backups, planilhas e evidências com dados pessoais fora do Git. Antes de reverter uma versão, confira a compatibilidade com o esquema atual e reconcilie as operações posteriores ao último backup.
+
+## Licença
+
+Distribuído sob a [licença MIT](LICENSE).
