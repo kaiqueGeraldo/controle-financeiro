@@ -16,6 +16,13 @@ api:
     origins: ${FRONT_URL}
 
 app:
+  operations:
+    jobs:
+      quotes-enabled: ${CF_JOBS_QUOTES_ENABLED:false}
+      weekly-summary-enabled: ${CF_JOBS_WEEKLY_SUMMARY_ENABLED:false}
+      reminders-enabled: ${CF_JOBS_REMINDERS_ENABLED:false}
+      invoices-enabled: ${CF_JOBS_INVOICES_ENABLED:false}
+      habits-enabled: ${CF_JOBS_HABITS_ENABLED:false}
   temporal:
     product-zone: America/Sao_Paulo
 

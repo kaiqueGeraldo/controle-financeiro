@@ -971,7 +971,7 @@ public class TransactionService {
         return cashForPeriod(user, firstDay, lastDay, type, accountId);
     }
 
-    private CashSummaryDTO cashForPeriod(User user, LocalDate firstDay, LocalDate lastDay,
+    CashSummaryDTO cashForPeriod(User user, LocalDate firstDay, LocalDate lastDay,
                                          TransactionType type, UUID accountId) {
         BigDecimal entries = BigDecimal.ZERO;
         BigDecimal exits = BigDecimal.ZERO;

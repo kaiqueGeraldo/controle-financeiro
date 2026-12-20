@@ -3,6 +3,7 @@ package com.controlefinanceiro.api.domain.habit;
 import com.controlefinanceiro.api.domain.goal.*;
 import com.controlefinanceiro.api.domain.habit.dto.*;
 import com.controlefinanceiro.api.domain.user.*;
+import com.controlefinanceiro.api.infra.config.SchedulerConfig.HabitSchedule;
 import com.controlefinanceiro.api.service.*;
 import com.controlefinanceiro.api.service.exception.BusinessRuleException;
 import com.controlefinanceiro.api.support.PostgresIntegrationTest;
@@ -35,7 +36,7 @@ import static org.mockito.Mockito.when;
 // These cases deliberately inspect/run the real scheduler and ShedLock. Other
 // test contexts keep scheduling disabled to avoid unrelated background work.
 @SpringBootTest(properties = {"spring.flyway.enabled=true", "spring.jpa.hibernate.ddl-auto=validate",
-        "app.operations.jobs-enabled=true"})
+        "app.operations.jobs-enabled=true", "app.operations.jobs.habits-enabled=true"})
 @ContextConfiguration(initializers = HabitSchemaInitializer.class)
 // Worker transactions commit outside the test thread. Close their context after each
 // method and give its replacement a new schema; retain old schemas until container exit.
@@ -43,7 +44,7 @@ import static org.mockito.Mockito.when;
 @org.junit.jupiter.api.parallel.Isolated("Owns a mutable Clock and scheduler context; methods must not share it concurrently")
 class HabitIntegrityIntegrationTest extends PostgresIntegrationTest {
     @Autowired HabitService service;
-    @Autowired HabitCronService cron;
+    @Autowired HabitSchedule cron;
     @Autowired HabitRepository habits;
     @Autowired HabitLogRepository logs;
     @Autowired GoalRepository goals;
@@ -241,7 +242,7 @@ class HabitIntegrityIntegrationTest extends PostgresIntegrationTest {
     }
 
     @Test void schedulerExpressionAndDatabaseLockExcludeAnotherNode() throws Exception {
-        var scheduled = HabitCronService.class.getMethod("processDailyHabits").getAnnotation(Scheduled.class);
+        var scheduled = HabitSchedule.class.getMethod("processDailyHabits").getAnnotation(Scheduled.class);
         assertThat(scheduled.zone()).isEqualTo("${app.temporal.product-zone}");
         var next = CronExpression.parse(scheduled.cron()).next(ZonedDateTime.parse("2027-01-03T23:59:59-03:00[America/Sao_Paulo]"));
         assertThat(next).isEqualTo(ZonedDateTime.parse("2027-01-04T00:05:00-03:00[America/Sao_Paulo]"));

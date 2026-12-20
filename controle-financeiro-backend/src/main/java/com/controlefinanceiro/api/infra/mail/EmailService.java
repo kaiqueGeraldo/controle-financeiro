@@ -13,15 +13,23 @@ import org.springframework.stereotype.Service;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
 
 @Slf4j
 @Service
 public class EmailService {
 
+    private static final Pattern DELIVERY_ID = Pattern.compile(
+            "(?:weekly|bills):[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}:[0-9]{4}-[0-9]{2}-[0-9]{2}");
+    private static final Pattern MAILBOX = Pattern.compile("[^\\s@,;<>\\p{Cntrl}]+@[^\\s@,;<>\\p{Cntrl}]+");
     private static final JsonMapper REQUEST_MAPPER = JsonMapper.builder().build();
     private static final MediaType JSON = MediaType.get("application/json");
 
@@ -49,6 +57,27 @@ public class EmailService {
 
     @Async("emailTaskExecutor")
     public void sendTemplatedEmail(String to, String subject, String title, String bodyContent) {
+        send(to, subject, title, bodyContent, UUID.randomUUID().toString());
+    }
+
+    @Async("emailTaskExecutor")
+    public void sendScheduledEmail(String to, String subject, String title, String body, String deliveryId) {
+        if (!operations.jobsEnabled() || singleDelivery || allowedRecipient == null
+                || !allowedRecipient.equals(to) || !MAILBOX.matcher(to).matches()) return;
+        if (deliveryId == null || !DELIVERY_ID.matcher(deliveryId).matches()) return;
+        send(to, subject, title, body, scheduledKey(deliveryId));
+    }
+
+    private static String scheduledKey(String deliveryId) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(deliveryId.getBytes(StandardCharsets.UTF_8));
+            return "scheduled-" + HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 indisponível", e);
+        }
+    }
+
+    private void send(String to, String subject, String title, String bodyContent, String idempotencyKey) {
         if (!operations.writersEnabled()) return;
         boolean recipientRestricted = allowedRecipient != null && !allowedRecipient.isBlank();
         if (singleDelivery && !recipientRestricted) return;
@@ -68,7 +97,7 @@ public class EmailService {
             var request = new Request.Builder()
                     .url("https://api.resend.com/emails")
                     .header("Authorization", "Bearer " + apiKey)
-                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                    .header("Idempotency-Key", idempotencyKey)
                     .post(RequestBody.create(payload, JSON))
                     .build();
             try (var response = client.newCall(request).execute()) {

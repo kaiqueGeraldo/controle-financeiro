@@ -4,14 +4,12 @@ import com.controlefinanceiro.api.domain.investment.InvestType;
 import com.controlefinanceiro.api.domain.investment.InvestmentRepository;
 import com.controlefinanceiro.api.domain.investment.dto.BrapiResponseDTO;
 import lombok.extern.slf4j.Slf4j;
-import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
 import okhttp3.Protocol;
 import okhttp3.Request;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
@@ -63,8 +61,6 @@ public class MarketDataService {
 
     private int nextIndex;
 
-    @Scheduled(fixedDelay = 3_600_000)
-    @SchedulerLock(name = "updateVariableIncomePricesLock", lockAtLeastFor = "1h", lockAtMostFor = "1h")
     public void updateVariableIncomePrices() {
         log.info("MARKET: Iniciando atualização de cotações via Brapi...");
         if (brapiToken == null || brapiToken.isBlank()
