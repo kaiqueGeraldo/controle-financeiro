@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {verifyPackage} from './release.mjs';
+import {verifyPackage,requiresRelease} from './release.mjs';
 
 test('only the expanded JAR from the current main run can be published',()=>{
   const bytes=Buffer.from('fixture'),commit='1'.repeat(40);
@@ -34,4 +34,23 @@ test('publish depends on required, only on main push and an explicit enable swit
   assert.doesNotMatch(ci,/secrets\.(VERCEL_TOKEN|RAILWAY_TOKEN)/);
   assert.match(deploy,/name: expanded-tested-package-\$\{\{ github.run_id \}\}-\$\{\{ github.run_attempt \}\}-\$\{\{ github.sha \}\}/);
   assert.ok(deploy.indexOf('release.mjs api')<deploy.indexOf('release.mjs web'));
+});
+
+test('compare each live service separately and reject an unknown baseline',()=>{
+  const a='a'.repeat(40),b='b'.repeat(40);
+  const revision=(cmd,ref)=>cmd==='merge-base'?'':ref.endsWith(':web')?'unchanged':ref;
+  assert.equal(requiresRelease(a,b,'api',revision),true);
+  assert.equal(requiresRelease(a,b,'web',revision),false);
+  assert.throws(()=>requiresRelease(null,b,'api',revision));
+  assert.throws(()=>requiresRelease(a,b,'api',()=>{throw Error('diverged')}));
+});
+
+import {readFileSync} from 'node:fs';
+test('both credentials are checked before any write, even without application changes',()=>{
+  const publish=readFileSync(new URL('../workflows/ci.yml',import.meta.url),'utf8').split('  publish:').at(-1);
+  const preflight=publish.split('      - name: Release verified API')[0];
+  assert.match(preflight,/release.mjs check-api/);
+  assert.match(preflight,/release.mjs check-web/);
+  assert.doesNotMatch(preflight,/if: env.PUBLISH/);
+  assert.equal((publish.match(/secrets.BFF_UPSTREAM_ACCESS_KEY/g)??[]).length,2);
 });

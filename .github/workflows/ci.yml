@@ -46,7 +46,7 @@ jobs:
           $runtime = Join-Path (Split-Path $env:GITHUB_WORKSPACE -Parent) "controle-financeiro-runtimes/CF-034/${{ github.run_id }}-${{ github.run_attempt }}-windows-native"
           "CF034_OUT=$runtime" >> $env:GITHUB_ENV
       - name: Verify selection and report contracts
-        run: node --test .github/scripts/ci.test.mjs .github/scripts/suites.test.mjs .github/scripts/sanitize.test.mjs .github/scripts/required.test.mjs .github/scripts/release.test.mjs .github/scripts/zoom-coverage.test.mjs .github/scripts/paths.test.mjs .github/scripts/components.test.mjs .github/scripts/wrapper-diagnostics.test.mjs
+        run: node --test .github/scripts/ci.test.mjs .github/scripts/suites.test.mjs .github/scripts/sanitize.test.mjs .github/scripts/required.test.mjs .github/scripts/release.test.mjs .github/scripts/release-api.test.mjs .github/scripts/release-web.test.mjs .github/scripts/zoom-coverage.test.mjs .github/scripts/paths.test.mjs .github/scripts/components.test.mjs .github/scripts/wrapper-diagnostics.test.mjs
       - name: Execute mandatory Windows native contracts, zero skips
         run: node .github/scripts/ci.mjs windows-native "$env:GITHUB_WORKSPACE" "$env:CF034_OUT"
       - name: Collect sanitized diagnosis even on failure
@@ -94,7 +94,7 @@ jobs:
       - name: Set canonical external runtime path
         run: echo "CF034_OUT=$(dirname "$GITHUB_WORKSPACE")/controle-financeiro-runtimes/CF-034/${{ github.run_id }}-${{ github.run_attempt }}-required" >> "$GITHUB_ENV"
       - name: Verify gate failure propagation and report contracts
-        run: node --test .github/scripts/ci.test.mjs .github/scripts/suites.test.mjs .github/scripts/sanitize.test.mjs .github/scripts/required.test.mjs .github/scripts/release.test.mjs .github/scripts/zoom-coverage.test.mjs .github/scripts/paths.test.mjs .github/scripts/components.test.mjs .github/scripts/wrapper-diagnostics.test.mjs
+        run: node --test .github/scripts/ci.test.mjs .github/scripts/suites.test.mjs .github/scripts/sanitize.test.mjs .github/scripts/required.test.mjs .github/scripts/release.test.mjs .github/scripts/release-api.test.mjs .github/scripts/release-web.test.mjs .github/scripts/zoom-coverage.test.mjs .github/scripts/paths.test.mjs .github/scripts/components.test.mjs .github/scripts/wrapper-diagnostics.test.mjs
       - name: Lint, types, tests, build, PostgreSQL, integrated E2E, package
         run: node .github/scripts/ci.mjs all "$GITHUB_WORKSPACE" "$CF034_OUT"
       - name: Collect sanitized diagnosis even on failure
@@ -255,7 +255,6 @@ jobs:
     needs: required
     permissions:
       contents: read
-      deployments: read
     environment: Production
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -279,12 +278,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Install deployment clients
-        if: env.PUBLISH_API == 'true' || env.PUBLISH_WEB == 'true'
         run: npm install --prefix "$RUNNER_TEMP/clients" --no-fund --no-audit @railway/cli@5.71.0 vercel@65.14.0
-      - name: Check production configuration
-        if: env.PUBLISH_WEB == 'true'
+      - name: Verify Railway scope and API health
+        run: node .github/scripts/release.mjs check-api
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          BFF_UPSTREAM_ACCESS_KEY: ${{ secrets.BFF_UPSTREAM_ACCESS_KEY }}
+      - name: Verify Vercel scope and protected alias
         run: node .github/scripts/release.mjs check-web
         env:
+          GH_TOKEN: ${{ github.token }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       - name: Release verified API
         if: env.PUBLISH_API == 'true'
@@ -292,6 +296,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          BFF_UPSTREAM_ACCESS_KEY: ${{ secrets.BFF_UPSTREAM_ACCESS_KEY }}
       - name: Stage and promote protected frontend
         if: env.PUBLISH_WEB == 'true'
         run: node .github/scripts/release.mjs web
