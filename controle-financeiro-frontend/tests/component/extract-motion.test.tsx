@@ -72,3 +72,27 @@ test("exibe o nome inteiro no filtro e transmite Transferências sem aguardar a 
   fireEvent.click(screen.getByRole("button", { name: "Transferências" }));
   expect(change).toHaveBeenCalledWith("TRANSFER");
 });
+
+vi.mock("@/contexts/browserTodayContext", () => ({ useProductToday: () => "2026-12-10" }));
+
+test("A receber destaca vencimentos, mostra só o saldo parcial e restaura o extrato ao sair", async () => {
+  api.list.mockReset().mockResolvedValueOnce(page(row)).mockResolvedValueOnce({ data: {
+    content: [
+      { ...row, type: "INCOME", description: "Parcial", status: "PARTIALLY_SETTLED", isPaid: false, dueDate: "2026-12-09", remainingAmount: 4 },
+      { ...row, id: "p2", type: "INCOME", description: "Pendente", status: "PENDING", isPaid: false },
+    ], page: { number: 0, totalPages: 1 },
+  } });
+  api.totals.mockReset().mockResolvedValue(totals(26));
+  render(<ExtractScreen />);
+  await act(async () => {});
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "A receber" })); });
+  expect(screen.getByText("Vencido")).toBeTruthy();
+  expect(screen.getByText("Vence hoje")).toBeTruthy();
+  expect(screen.getByText("Em aberto: R$ 4,00")).toBeTruthy();
+  expect(screen.queryByText("Exportar período")).toBeNull();
+  expect(screen.queryByText("R$ 26,00")).toBeNull();
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Tudo" })); });
+  expect(screen.getByText("Exportar período")).toBeTruthy();
+  expect(screen.getByText("R$ 26,00")).toBeTruthy();
+  expect(screen.queryByText("Vencido")).toBeNull();
+});

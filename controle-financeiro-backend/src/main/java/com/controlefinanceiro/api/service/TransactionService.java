@@ -313,6 +313,15 @@ public class TransactionService {
         return withRemaining(repository.findAllByUserIdWithDetails(user.getId(), unsortedPage(pageable)));
     }
 
+    @org.springframework.transaction.annotation.Transactional(readOnly = true,
+            isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public Page<TransactionResponseDTO> listReceivables(User user, Integer month, Integer year,
+                                                       UUID accountId, Pageable pageable) {
+        var period = month == null ? java.time.YearMonth.now(clock) : java.time.YearMonth.of(year, month);
+        return withRemaining(repository.findReceivables(user.getId(), period.atDay(1), period.atEndOfMonth(),
+                accountId, unsortedPage(pageable)));
+    }
+
     public Page<TransactionResponseDTO> listAllFiltered(
             User user, Integer month, Integer year,
             TransactionType type, UUID accountId, Pageable pageable) {

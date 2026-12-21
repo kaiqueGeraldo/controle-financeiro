@@ -299,4 +299,18 @@ public interface TransactionRepository extends JpaRepository<Transaction, UUID> 
             @Param("type") TransactionType type,
             @Param("accountId") UUID accountId,
             Pageable pageable);
+
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"account", "category"})
+    @Query("""
+            SELECT t FROM Transaction t
+            WHERE t.user.id = :userId AND t.type = com.controlefinanceiro.api.domain.transaction.TransactionType.INCOME
+              AND t.status IN (com.controlefinanceiro.api.domain.transaction.TransactionStatus.PENDING,
+                               com.controlefinanceiro.api.domain.transaction.TransactionStatus.PARTIALLY_SETTLED)
+              AND COALESCE(t.dueDate, t.date) BETWEEN :startDate AND :endDate
+              AND (CAST(:accountId AS uuid) IS NULL OR t.account.id = :accountId)
+            ORDER BY COALESCE(t.dueDate, t.date), t.id
+            """)
+    Page<Transaction> findReceivables(@Param("userId") UUID userId, @Param("startDate") LocalDate startDate,
+                                      @Param("endDate") LocalDate endDate, @Param("accountId") UUID accountId,
+                                      Pageable pageable);
 }
