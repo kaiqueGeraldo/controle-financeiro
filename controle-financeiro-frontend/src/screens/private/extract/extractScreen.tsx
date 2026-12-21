@@ -258,7 +258,7 @@ export default function ExtractScreen() {
                   {isLoadingMore ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
-                    "Carregar mais antigas"
+                    filters.type === "RECEIVABLE" ? "Carregar mais receitas" : "Carregar mais antigas"
                   )}
                 </button>
               </div>

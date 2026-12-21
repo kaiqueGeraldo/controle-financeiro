@@ -80,12 +80,13 @@ test("A receber destaca vencimentos, mostra só o saldo parcial e restaura o ext
     content: [
       { ...row, type: "INCOME", description: "Parcial", status: "PARTIALLY_SETTLED", isPaid: false, dueDate: "2026-12-09", remainingAmount: 4 },
       { ...row, id: "p2", type: "INCOME", description: "Pendente", status: "PENDING", isPaid: false },
-    ], page: { number: 0, totalPages: 1 },
+    ], page: { number: 0, totalPages: 2 },
   } });
   api.totals.mockReset().mockResolvedValue(totals(26));
   render(<ExtractScreen />);
   await act(async () => {});
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "A receber" })); });
+  expect(screen.getByRole('button', { name: 'Carregar mais receitas' })).toBeTruthy();
   expect(screen.getByText("Vencido")).toBeTruthy();
   expect(screen.getByText("Vence hoje")).toBeTruthy();
   expect(screen.getByText("Em aberto: R$ 4,00")).toBeTruthy();
