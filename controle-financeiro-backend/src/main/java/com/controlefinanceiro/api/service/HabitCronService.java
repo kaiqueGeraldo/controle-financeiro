@@ -24,18 +24,21 @@ public class HabitCronService {
         LocalDate today = LocalDate.now(clock);
         UUID after = null;
         int failures = 0;
+        int position = 0;
         List<UUID> ids;
         do {
             // Keyset pagination avoids offset shifts when habits are deleted.
             ids = after == null ? habitRepository.findFirstIds(PageRequest.of(0, 500))
                     : habitRepository.findIdsAfter(after, PageRequest.of(0, 500));
             for (UUID id : ids) {
+                position++;
                 try {
                     transactionTemplate.executeWithoutResult(status -> processHabit(id, today));
                 } catch (RuntimeException exception) {
                     // Catch outside the transaction: one failure cannot poison its batch.
                     failures++;
-                    log.error("CRON-HABITS: Falha ao processar hábito (tipo={}).", exception.getClass().getSimpleName());
+                    log.error("CRON-HABITS: Falha ao processar hábito (dia={}, posição={}, tipo={}).",
+                            today, position, exception.getClass().getSimpleName());
                 }
             }
             if (!ids.isEmpty()) after = ids.getLast();
@@ -44,10 +47,14 @@ public class HabitCronService {
     }
 
     private void processHabit(UUID id, LocalDate today) {
+        habitRepository.limitCronLockWait();
         Habit habit = habitRepository.findForUpdate(id).orElse(null);
         if (habit == null) return; // Deleted since the ID page was read.
         LocalDate yesterday = today.minusDays(1);
-        if (habit.getFrequency() == HabitFrequency.DAILY) {
+        // Legacy rows may have no creation timestamp. Limit only generated absences:
+        // explicit retroactive checks still participate in the streak.
+        if (habit.getFrequency() == HabitFrequency.DAILY &&
+                (habit.getCreatedAt() == null || !yesterday.isBefore(habit.getCreatedAt().toLocalDate()))) {
             HabitLog entry = habitLogRepository.findByHabitIdAndDate(id, yesterday).orElseGet(() -> {
                 HabitLog created = new HabitLog();
                 created.setHabit(habit);

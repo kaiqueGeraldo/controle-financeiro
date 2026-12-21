@@ -74,6 +74,93 @@ class HabitIntegrityIntegrationTest extends PostgresIntegrationTest {
         releaseCronLock();
     }
 
+    @Test void midnightCreationDoesNotInventAnAbsenceBeforeTheFirstDay() {
+        at("2027-01-04T03:01:00Z");
+        UUID id = service.create(new CreateHabitDTO("Novo", null, "check", "BLUE",
+                HabitFrequency.DAILY, null, null), user).id();
+        Habit habit = habits.findById(id).orElseThrow();
+        assertThat(habit.getCreatedAt()).isEqualTo(LocalDateTime.of(2027, 1, 4, 0, 1));
+        at("2027-01-04T03:05:00Z");
+        cron.processDailyHabits();
+        releaseCronLock();
+        cron.processDailyHabits();
+        assertThat(logs.findAllByHabitIdAndDateBetween(id, LocalDate.of(2027, 1, 3),
+                LocalDate.of(2027, 1, 4))).isEmpty();
+
+        at("2027-01-05T03:05:00Z");
+        releaseCronLock();
+        cron.processDailyHabits();
+        assertThat(logs.findByHabitIdAndDate(id, LocalDate.of(2027, 1, 4)))
+                .get().extracting(HabitLog::getStatus).isEqualTo(HabitStatus.FAILED);
+        assertStreak(habit, 0, 0);
+    }
+
+    @Test void lastMinuteCreationKeepsItsCivilDayAndHonorsExplicitEarlierChecks() {
+        at("2027-01-04T02:59:00Z");
+        UUID id = service.create(new CreateHabitDTO("Ontem", null, "check", "BLUE",
+                HabitFrequency.DAILY, null, null), user).id();
+        Habit habit = habits.findById(id).orElseThrow();
+        assertThat(habit.getCreatedAt()).isEqualTo(LocalDateTime.of(2027, 1, 3, 23, 59));
+        toggle(habit, "2027-01-02");
+        at("2027-01-04T03:05:00Z");
+        cron.processDailyHabits();
+        assertThat(logs.findByHabitIdAndDate(id, LocalDate.of(2027, 1, 3)))
+                .get().extracting(HabitLog::getStatus).isEqualTo(HabitStatus.SKIPPED);
+        assertStreak(habit, 1, 1);
+    }
+
+    @Test void delayedRunAccountsForGapsWithoutInventingRetroactiveLogs() {
+        Habit daily = habit("Diário", HabitFrequency.DAILY, null);
+        Habit weekly = habit("Semanal", HabitFrequency.WEEKLY_GOAL, null);
+        toggle(daily, "2027-01-03");
+        toggle(weekly, "2027-01-02");
+        toggle(weekly, "2027-01-03");
+        at("2027-01-11T03:05:00Z");
+        cron.processDailyHabits();
+        releaseCronLock();
+        cron.processDailyHabits();
+        LocalDate start = LocalDate.of(2027, 1, 4);
+        LocalDate end = LocalDate.of(2027, 1, 10);
+        assertThat(logs.findAllByHabitIdAndDateBetween(daily.getId(), start, end)).singleElement()
+                .satisfies(entry -> {
+                    assertThat(entry.getDate()).isEqualTo(end);
+                    assertThat(entry.getStatus()).isEqualTo(HabitStatus.FAILED);
+                });
+        assertThat(logs.findAllByHabitIdAndDateBetween(weekly.getId(), start, end)).isEmpty();
+        assertStreak(daily, 0, 1);
+        assertStreak(weekly, 0, 1);
+    }
+
+    @Test void cronBoundsLockWaitAndRespectsStricterTransactionSettings() {
+        tx.executeWithoutResult(status -> {
+            sql.execute("set local lock_timeout = '0'");
+            assertThat(habits.limitCronLockWait()).isEqualTo("5s");
+            sql.execute("set local lock_timeout = '250ms'");
+            assertThat(habits.limitCronLockWait()).isEqualTo("250ms");
+        });
+    }
+
+    @Test void busyHabitFailsVisiblyWhileOtherHabitsCommitAndReplayIsUnique() {
+        Habit busy = habit("Ocupado", HabitFrequency.DAILY, null);
+        Habit free = habit("Disponível", HabitFrequency.DAILY, null);
+        LocalDate yesterday = LocalDate.of(2027, 1, 3);
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            tx.executeWithoutResult(status -> {
+                habits.findForUpdate(busy.getId()).orElseThrow();
+                var job = executor.submit(cron::processDailyHabits);
+                assertThatThrownBy(() -> job.get(15, TimeUnit.SECONDS))
+                        .isInstanceOf(ExecutionException.class)
+                        .cause().isInstanceOf(IllegalStateException.class).hasMessageContaining("1 hábito");
+                assertThat(logs.findByHabitIdAndDate(busy.getId(), yesterday)).isEmpty();
+                assertThat(logs.findByHabitIdAndDate(free.getId(), yesterday)).isPresent();
+            });
+        }
+        releaseCronLock();
+        cron.processDailyHabits();
+        assertThat(logs.findByHabitIdAndDate(busy.getId(), yesterday)).isPresent();
+        assertThat(logs.count()).isEqualTo(2);
+    }
+
     @Test void creationKeepsWeeklyConfiguration() {
         var result = service.create(new CreateHabitDTO("Semanal", null, "check", "BLUE",
                 HabitFrequency.WEEKLY_GOAL, 2, null), user);
@@ -487,6 +574,7 @@ class HabitIntegrityIntegrationTest extends PostgresIntegrationTest {
     private Habit habit(String name, HabitFrequency frequency, Goal goal) {
         Habit habit = new Habit(); habit.setName(name); habit.setIcon("check"); habit.setColor("BLUE");
         habit.setUser(user); habit.setFrequency(frequency); habit.setWeeklyGoal(frequency == HabitFrequency.WEEKLY_GOAL ? 2 : null);
+        habit.setCreatedAt(LocalDateTime.of(2026, 12, 1, 12, 0));
         habit.setGoal(goal); return habits.save(habit);
     }
 

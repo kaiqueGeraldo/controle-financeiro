@@ -5,15 +5,24 @@ import {
   type CreditCard,
 } from "@/services/cardService";
 import { useFinanceData } from "./useFinanceData";
-import { shiftMonth } from "@/utils/date";
+import { productDateString, shiftMonth } from "@/utils/date";
 import { useUser } from "./useUser";
 import { monetaryAggregate } from "@/utils/monetaryAggregate";
 import { cardLimitMetrics } from "@/utils/cardLimitMetrics";
 import { completeReads, reconcileFinancialViews, ReconciliationCancelledError } from "@/utils/financialReconciliation";
+import { useDailyRefresh } from "@/hooks/useDailyRefresh";
 import {
   isAbortError,
   useRequestCoordinator,
 } from "./useRequestCoordinator";
+
+// Espelha CardCycle.forPurchase. Date representa o mês civil exibido na tela.
+function invoiceMonth(closingDay?: number) {
+  const [year, month, day] = productDateString(new Date()).split("-").map(Number);
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const closed = closingDay !== undefined && day >= Math.min(closingDay, lastDay);
+  return new Date(year, month - 1 + Number(closed), 1);
+}
 
 export function useCards() {
   const { accounts, categories, refresh: refreshGlobal } = useFinanceData();
@@ -25,7 +34,7 @@ export function useCards() {
   const [isLoading, setIsLoading] = useState(true); // Loading principal da tela
   const [error, setError] = useState<Error | null>(null);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
-  const [viewDate, setViewDate] = useState(new Date());
+  const [viewDate, setViewDate] = useState(() => invoiceMonth());
   const [invoiceDetails, setInvoiceDetails] =
     useState<CardInvoiceDetails | null>(null);
   const [isInvoiceLoading, setIsInvoiceLoading] = useState(false);
@@ -143,13 +152,7 @@ export function useCards() {
   const selectCard = (card: CreditCard) => {
     requests.invalidate("cards-reconciliation");
     requests.invalidate("invoice");
-    const now = new Date();
-    if (now.getDate() >= card.closingDay) {
-      const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-      setViewDate(nextMonth);
-    } else {
-      setViewDate(now);
-    }
+    setViewDate(invoiceMonth(card.closingDay));
     setSelectedCardId(card.id);
   };
 
@@ -257,6 +260,10 @@ export function useCards() {
     setIsInvoiceLoading(false);
   }, [requests]);
 
+  useDailyRefresh(isUserLoading ? undefined : userId, () => {
+    void refreshAll(false).catch(() => { /* Consumers display read errors. */ });
+  });
+
   // --- EVENT LISTENER ---
   useEffect(() => {
     const handleRefresh = () => {
@@ -270,7 +277,7 @@ export function useCards() {
   // --- LIMITES DE DATA ---
   const currentViewValue = viewDate.getFullYear() * 12 + viewDate.getMonth();
   const minLimitValue = 2025 * 12 + 0;
-  const now = new Date();
+  const now = invoiceMonth();
   const maxLimitValue = (now.getFullYear() + 3) * 12 + now.getMonth();
 
   const canGoBack = currentViewValue > minLimitValue;

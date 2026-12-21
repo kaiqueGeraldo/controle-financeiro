@@ -13,6 +13,7 @@ import { habitService } from "@/services/habitService";
 import { Habit, HabitLog } from "@/types";
 import { useUser } from "@/hooks/useUser";
 import { useOptimisticMutation } from "@/hooks/useOptimisticMutation";
+import { useDailyRefresh } from "@/hooks/useDailyRefresh";
 import {
   isAbortError,
   useRequestCoordinator,
@@ -136,6 +137,10 @@ export function HabitsProvider({ children, active = true }: { children: ReactNod
     },
     getMutationKey: ({ id, date }) => `${id}:${date}`,
     scopeKey: userId,
+  });
+
+  useDailyRefresh(isLoadingUser ? undefined : userId, () => {
+    void refreshHabits(true);
   });
 
   const contextValue = useMemo(
