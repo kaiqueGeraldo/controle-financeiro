@@ -7,6 +7,7 @@ public record BrapiResponseDTO(List<StockDTO> results) {
     public record StockDTO(
             String symbol,
             BigDecimal regularMarketPrice,
+            String currency,
             String regularMarketTime
     ) {}
 }

@@ -165,7 +165,7 @@ class AdoptionRuntimeTest {
 
     @Test void enabledJobsActuallyRunButDisabledJobsLeaveNoLockOrSideEffect() throws Exception {
         String schema = migratedSchema();
-        try (App app = new App(schema, true, true)) {
+        try (App app = new App(schema, true, true, List.of("--app.operations.jobs.quotes-enabled=true"), Map.of())) {
             app.awaitStatus("/ops/health/readiness", 200);
             long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
             while (count(schema, "shedlock") == 0 && System.nanoTime() < deadline) Thread.sleep(50);

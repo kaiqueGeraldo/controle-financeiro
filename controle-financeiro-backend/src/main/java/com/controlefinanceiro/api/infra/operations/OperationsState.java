@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component;
 @Component
 public record OperationsState(boolean writersEnabled, boolean jobsEnabled) {
     public OperationsState(@Value("${app.operations.writers-enabled:true}") boolean writersEnabled,
-                           @Value("${app.operations.jobs-enabled:true}") boolean jobsEnabled) {
+                           @Value("${app.operations.jobs-enabled:false}") boolean jobsEnabled) {
         this.writersEnabled = writersEnabled;
         this.jobsEnabled = writersEnabled && jobsEnabled;
     }

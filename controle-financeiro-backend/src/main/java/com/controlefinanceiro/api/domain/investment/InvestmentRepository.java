@@ -26,7 +26,7 @@ public interface InvestmentRepository extends JpaRepository<Investment, UUID> {
     @Query("""
             SELECT UPPER(TRIM(i.ticker)) AS ticker, i.user.id AS ownerId, i.id AS investmentId
             FROM Investment i
-            WHERE UPPER(TRIM(i.ticker)) IN :tickers AND i.type IN :types AND i.positionMode = 'UNIT'
+            WHERE UPPER(TRIM(i.ticker)) IN :tickers AND i.type IN :types AND i.positionMode = 'UNIT' AND i.quantity > 0
             ORDER BY i.user.id, i.id
             """)
     List<QuotePosition> findQuotePositions(@Param("tickers") Collection<String> tickers,
@@ -44,6 +44,6 @@ public interface InvestmentRepository extends JpaRepository<Investment, UUID> {
     @Query("SELECT COALESCE(SUM(i.valuationAmount), 0) FROM Investment i WHERE i.user.id = :userId")
     BigDecimal sumTotalValueByUserId(@Param("userId") UUID userId);
 
-    @Query("SELECT DISTINCT i.ticker FROM Investment i WHERE i.type IN :types AND i.ticker IS NOT NULL AND TRIM(i.ticker) <> '' AND i.positionMode = 'UNIT'")
+    @Query("SELECT DISTINCT i.ticker FROM Investment i WHERE i.type IN :types AND i.ticker IS NOT NULL AND TRIM(i.ticker) <> '' AND i.positionMode = 'UNIT' AND i.quantity > 0")
     List<String> findDistinctTickersByTypes(@Param("types") List<InvestType> types);
 }

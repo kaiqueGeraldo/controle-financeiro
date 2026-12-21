@@ -71,3 +71,19 @@ test.each(["focus", "visibilitychange"])("revalida após suspensão em %s e limp
 test("limite IANA respeita o dia de 23 horas de São Paulo em 2018", () => {
   expect(delayUntilNextProductDay(new Date("2018-11-04T03:00:00Z"))).toBe(23 * 60 * 60 * 1000);
 });
+
+test("Dias da semana acompanham o início móvel e o histórico mensal navega sem alterar os registros", () => {
+  setup([{ id: "dia", date: "2026-08-05", status: "COMPLETED" }]);
+  expect(screen.getByText("Ter").parentElement?.firstElementChild?.textContent).toBe("Ter");
+  fireEvent.click(screen.getByRole("button", { name: "Ver por mês" }));
+  expect(screen.getByText("Dom").parentElement?.firstElementChild?.textContent).toBe("Dom");
+  expect(screen.getByRole("button", { name: "Próximo mês" }).hasAttribute("disabled")).toBe(true);
+  expect(screen.getByTitle("01/09/2026").style.gridColumnStart).toBe("3");
+  fireEvent.click(screen.getByRole("button", { name: "Mês anterior" }));
+  expect(screen.getByTitle("01/08/2026").style.gridColumnStart).toBe("7");
+  expect(screen.getByLabelText("05/08/2026 · Feito")).toBeDefined();
+  expect(screen.getByText("1 dia feito")).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: "Últimos 28 dias" }));
+  expect(screen.queryByTitle("05/08/2026")).toBeNull();
+  expect(screen.getByTitle("07/09/2026")).toBeDefined();
+});

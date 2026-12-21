@@ -4,14 +4,12 @@ import com.controlefinanceiro.api.domain.investment.InvestType;
 import com.controlefinanceiro.api.domain.investment.InvestmentRepository;
 import com.controlefinanceiro.api.domain.investment.dto.BrapiResponseDTO;
 import lombok.extern.slf4j.Slf4j;
-import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import okhttp3.HttpUrl;
+import com.controlefinanceiro.api.infra.ProviderHttpClient;
 import okhttp3.OkHttpClient;
-import okhttp3.Protocol;
 import okhttp3.Request;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
@@ -35,7 +33,7 @@ public class MarketDataService {
     private static final HttpUrl BRAPI_BASE_URL = HttpUrl.get("https://brapi.dev/api/quote/");
     private static final List<InvestType> SUPPORTED_TYPES = List.of(InvestType.STOCK, InvestType.FII);
     private static final Pattern TICKER = Pattern.compile("[A-Z0-9]{1,20}");
-    // One request per symbol. Even a 31-day cycle uses at most 11,160 scheduled calls.
+    // One request per symbol. At one run per hour, up to 11,160 calls over 31 days.
     private static final int REQUESTS_PER_RUN = 15;
     private static final JsonMapper RESPONSE_MAPPER = JsonMapper.builder()
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
@@ -47,24 +45,10 @@ public class MarketDataService {
     @Value("${api.brapi.token}")
     private String brapiToken;
 
-    private final OkHttpClient client = new OkHttpClient.Builder()
-            .callTimeout(Duration.ofSeconds(8))
-            .retryOnConnectionFailure(false)
-            // HTTP/1.1 avoids coalesced HTTP/2 follow-ups. OkHttp also retries 503 with Retry-After: 0
-            // even when retryOnConnectionFailure is disabled.
-            .protocols(List.of(Protocol.HTTP_1_1))
-            .addNetworkInterceptor(chain -> {
-                var response = chain.proceed(chain.request());
-                return response.code() == 503 ? response.newBuilder().removeHeader("Retry-After").build() : response;
-            })
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .build();
+    private final OkHttpClient client = ProviderHttpClient.singleAttempt(Duration.ofSeconds(8));
 
     private int nextIndex;
 
-    @Scheduled(fixedDelay = 3_600_000)
-    @SchedulerLock(name = "updateVariableIncomePricesLock", lockAtLeastFor = "1h", lockAtMostFor = "1h")
     public void updateVariableIncomePrices() {
         log.info("MARKET: Iniciando atualização de cotações via Brapi...");
         if (brapiToken == null || brapiToken.isBlank()
@@ -124,6 +108,7 @@ public class MarketDataService {
         if (data == null || data.results() == null || data.results().size() != 1) return null;
         var item = data.results().getFirst();
         if (item == null || !ticker.equals(item.symbol()) || item.regularMarketTime() == null) return null;
+        if (item.currency() != null && !"BRL".equals(item.currency())) return null;
         BigDecimal price = item.regularMarketPrice();
         if (price == null || price.signum() <= 0 || price.scale() > 8 || price.precision() - (long) price.scale() > 12) {
             return null;
@@ -131,7 +116,7 @@ public class MarketDataService {
         try {
             var now = clock.instant();
             var instant = Instant.parse(item.regularMarketTime());
-            if (instant.isAfter(now)) return null;
+            if (instant.isBefore(Instant.EPOCH) || instant.isAfter(now)) return null;
             return new Quote(price, LocalDate.ofInstant(instant, clock.getZone()));
         } catch (DateTimeParseException e) {
             return null;

@@ -2,10 +2,8 @@ package com.controlefinanceiro.api.service;
 
 import com.controlefinanceiro.api.domain.habit.*;
 import lombok.extern.slf4j.Slf4j;
-import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -22,8 +20,6 @@ public class HabitCronService {
     @Autowired private TransactionTemplate transactionTemplate;
     @Autowired private Clock clock;
 
-    @Scheduled(cron = "0 5 0 * * ?", zone = "${app.temporal.product-zone}")
-    @SchedulerLock(name = "processDailyHabitsLock", lockAtLeastFor = "1m", lockAtMostFor = "10m")
     public void processDailyHabits() {
         LocalDate today = LocalDate.now(clock);
         UUID after = null;

@@ -8,9 +8,7 @@ import com.controlefinanceiro.api.domain.card.InvoiceStatus;
 import com.controlefinanceiro.api.domain.card.CreditCardRepository;
 import com.controlefinanceiro.api.infra.mail.EmailService;
 import lombok.extern.slf4j.Slf4j;
-import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -31,8 +29,6 @@ public class InvoiceCronService {
     @Autowired private Clock clock;
     @Autowired private FinancialInventoryGuard inventoryGuard;
 
-    @Scheduled(cron = "0 5 0 * * ?", zone = "${app.temporal.product-zone}")
-    @SchedulerLock(name = "processInvoiceClosingLock", lockAtLeastFor = "1m", lockAtMostFor = "10m")
     public void processInvoiceClosing() {
         log.info("CRON-INVOICE: A verificar fecho de faturas...");
 

@@ -10,7 +10,7 @@ import com.controlefinanceiro.api.domain.habit.Habit;
 import com.controlefinanceiro.api.domain.habit.HabitLogRepository;
 import com.controlefinanceiro.api.domain.habit.HabitRepository;
 import com.controlefinanceiro.api.domain.planning.PlanItemRepository;
-import com.controlefinanceiro.api.domain.transaction.TransactionRepository;
+
 import com.controlefinanceiro.api.domain.user.User;
 import com.controlefinanceiro.api.domain.user.UserRepository;
 import com.controlefinanceiro.api.infra.mail.EmailService;
@@ -140,19 +140,16 @@ class ScheduledCalendarClockTest {
     void notificationCronQueriesTomorrowInProductCalendar() {
         UserRepository userRepository = mock(UserRepository.class);
         PlanItemRepository planItemRepository = mock(PlanItemRepository.class);
-        NotificationCronService service = new NotificationCronService();
+
         User user = new User();
         user.setId(UUID.fromString("40000000-0000-0000-0000-000000000002"));
 
-        when(userRepository.findByNotifContasTrue()).thenReturn(List.of(user));
+        user.setEmail("owner@example.invalid");
+        when(userRepository.findUserByEmail(user.getEmail())).thenReturn(Optional.of(user));
         when(planItemRepository.findPendingByUserIdAndDate(any(), any())).thenReturn(List.of());
-        ReflectionTestUtils.setField(service, "userRepository", userRepository);
-        ReflectionTestUtils.setField(service, "planItemRepository", planItemRepository);
-        ReflectionTestUtils.setField(service, "transactionRepository", mock(TransactionRepository.class));
-        ReflectionTestUtils.setField(service, "emailService", mock(EmailService.class));
-        ReflectionTestUtils.setField(service, "clock", Clock.fixed(
-                Instant.parse("2026-09-08T02:59:59Z"), PRODUCT_ZONE));
-
+        NotificationCronService service = new NotificationCronService(userRepository, planItemRepository,
+                mock(WeeklyCashSummary.class), mock(EmailService.class),
+                Clock.fixed(Instant.parse("2026-09-08T02:59:59Z"), PRODUCT_ZONE), user.getEmail());
         service.notifyUpcomingBills();
 
         verify(planItemRepository).findPendingByUserIdAndDate(

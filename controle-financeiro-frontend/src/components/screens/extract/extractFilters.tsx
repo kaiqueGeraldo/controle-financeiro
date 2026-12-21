@@ -7,7 +7,7 @@ import {
 import { Account } from "@/types";
 import { ChevronDown, Filter } from "lucide-react";
 
-const types = ["todos", "INCOME", "EXPENSE", "TRANSFER"] as const;
+const types = ["todos", "INCOME", "EXPENSE", "TRANSFER", "RECEIVABLE"] as const;
 type FilterType = (typeof types)[number];
 
 interface ExtractFiltersProps {
@@ -34,12 +34,12 @@ export function ExtractFilters({
     <div className="flex flex-col md:flex-row gap-3 items-center justify-between w-full">
       
       {/* Filtro de Tipo */}
-      <div className="w-full rounded-xl border border-border-divider bg-bg-surface p-1 md:w-96 md:shrink-0">
-        <div className="relative grid grid-cols-4">
+      <div className="w-full rounded-xl border border-border-divider bg-bg-surface p-1 md:max-w-md md:flex-1">
+        <div className="relative grid grid-cols-5">
           <span
             aria-hidden="true"
-            className={`pointer-events-none absolute inset-y-0 left-0 w-1/4 rounded-lg shadow-sm motion-safe:transition-[transform,background-color] motion-safe:duration-150 motion-safe:ease-out ${
-              filterType === "INCOME" ? "bg-emerald-500/10" :
+            className={`pointer-events-none absolute inset-y-0 left-0 w-1/5 rounded-lg shadow-sm motion-safe:transition-[transform,background-color] motion-safe:duration-150 motion-safe:ease-out ${
+              (filterType === "INCOME" || filterType === "RECEIVABLE") ? "bg-emerald-500/10" :
               filterType === "EXPENSE" ? "bg-rose-500/10" : "bg-bg-surface-hover"
             }`}
             style={{ transform: `translateX(${types.indexOf(filterType) * 100}%)` }}
@@ -51,13 +51,13 @@ export function ExtractFilters({
               aria-pressed={filterType === type}
               aria-label={type === "TRANSFER" ? "Transferências" : undefined}
               onClick={() => setFilterType(type)}
-              className={`relative min-w-0 cursor-pointer rounded-lg py-2 text-xs font-medium sm:text-sm ${
+              className={`relative min-w-0 cursor-pointer rounded-lg py-2 text-[11px] font-medium sm:text-sm ${
                 filterType !== type ? "text-text-muted hover:text-text-main" :
-                type === "INCOME" ? "text-emerald-500" :
+                (type === "INCOME" || type === "RECEIVABLE") ? "text-emerald-500" :
                 type === "EXPENSE" ? "text-rose-500" : "text-text-main"
               }`}
             >
-              {type === "todos" ? "Tudo" : type === "INCOME" ? "Entradas" : type === "TRANSFER" ? "Transf." : "Saídas"}
+              {type === "RECEIVABLE" ? "A receber" : type === "todos" ? "Tudo" : type === "INCOME" ? "Entradas" : type === "TRANSFER" ? "Transf." : "Saídas"}
             </button>
           ))}
         </div>

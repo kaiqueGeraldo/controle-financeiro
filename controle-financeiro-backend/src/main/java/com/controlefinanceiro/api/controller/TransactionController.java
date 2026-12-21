@@ -48,6 +48,7 @@ public class TransactionController {
             @RequestParam(required = false) @Min(1) @Max(9999) Integer year,
             @RequestParam(required = false) TransactionType type,
             @RequestParam(required = false) UUID accountId,
+            @RequestParam(defaultValue = "false") boolean receivable,
             @PageableDefault(size = 30, sort = {"date", "createdAt"}, direction = Sort.Direction.DESC) Pageable pageable,
             HttpServletRequest request
     ) throws MissingServletRequestParameterException {
@@ -62,7 +63,10 @@ public class TransactionController {
         }
         log.info("API: Listar transações.");
 
-        var transactions = service.listAllFiltered(user, month, year, type, accountId, pageable);
+        if (receivable && type != null && type != TransactionType.INCOME) return ResponseEntity.badRequest().build();
+        var transactions = receivable
+                ? service.listReceivables(user, month, year, accountId, pageable)
+                : service.listAllFiltered(user, month, year, type, accountId, pageable);
         return ResponseEntity.ok(new PagedModel<>(transactions));
     }
 

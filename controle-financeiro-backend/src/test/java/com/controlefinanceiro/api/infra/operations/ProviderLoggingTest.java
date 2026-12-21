@@ -2,6 +2,7 @@ package com.controlefinanceiro.api.infra.operations;
 
 import com.controlefinanceiro.api.domain.investment.InvestmentRepository;
 import com.sun.net.httpserver.HttpServer;
+import com.controlefinanceiro.api.infra.ProviderHttpClient;
 import com.controlefinanceiro.api.infra.mail.EmailService;
 import com.controlefinanceiro.api.service.MarketDataService;
 import com.controlefinanceiro.api.service.MarketPriceWriter;
@@ -223,6 +224,15 @@ class ProviderLoggingTest {
 
     @Test
     void brapiTransportDoesNotRetryA503EvenWhenTheProviderAsksForImmediateRetry() throws IOException {
+        assertSingleAttempt(new MarketDataService());
+    }
+
+    @Test
+    void resendDoesNotRepeatPostOnImmediateRetryResponse() throws IOException {
+        assertSingleAttempt(new EmailService());
+    }
+
+    private void assertSingleAttempt(Object provider) throws IOException {
         var attempts = new AtomicInteger();
         var server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/api/quote/PETR4", exchange -> {
@@ -232,11 +242,13 @@ class ProviderLoggingTest {
             exchange.close();
         });
         server.start();
-        var client = (OkHttpClient) ReflectionTestUtils.getField(new MarketDataService(), "client");
+        var client = (OkHttpClient) ReflectionTestUtils.getField(provider, "client");
         try {
             var url = new okhttp3.HttpUrl.Builder().scheme("http").host(server.getAddress().getAddress().getHostAddress())
                     .port(server.getAddress().getPort()).addPathSegments("api/quote/PETR4").build();
-            try (var result = client.newCall(new Request.Builder().url(url).build()).execute()) {
+            var request = new Request.Builder().url(url);
+            if (provider instanceof EmailService) request.post(okhttp3.RequestBody.create("{}", null));
+            try (var result = client.newCall(request.build()).execute()) {
                 assertThat(result.code()).isEqualTo(503);
             }
             assertThat(attempts).hasValue(1);
@@ -272,11 +284,7 @@ class ProviderLoggingTest {
         assertThat(real.followRedirects()).isFalse();
         assertThat(real.followSslRedirects()).isFalse();
         assertThat(real.interceptors()).isEmpty();
-        if (service instanceof MarketDataService) {
-            assertThat(real.networkInterceptors()).hasSize(1);
-        } else {
-            assertThat(real.networkInterceptors()).isEmpty();
-        }
+        assertThat(real.networkInterceptors()).containsExactly(ProviderHttpClient.PREVENT_IMMEDIATE_RETRY);
         var client = mock(OkHttpClient.class);
         ReflectionTestUtils.setField(service, "client", client);
         return client;
