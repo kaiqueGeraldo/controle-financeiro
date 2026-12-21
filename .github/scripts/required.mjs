@@ -7,7 +7,7 @@ export const jobRequirements=Object.freeze({'windows-native':'always',linux:'alw
 function expectedResults(eventName,suite){
   if(!['push','pull_request','workflow_dispatch'].includes(eventName))throw new Error('unsupported event');
   if(eventName==='workflow_dispatch'?!['smoke','expanded'].includes(suite):!['','smoke'].includes(suite))throw new Error('unsupported suite');
-  const expanded=eventName==='workflow_dispatch'&&suite==='expanded';
+  const expanded=eventName==='push'||(eventName==='workflow_dispatch'&&suite==='expanded');
   return Object.fromEntries(Object.entries(jobRequirements).map(([job,when])=>[job,when==='always'||expanded?'success':'skipped']));
 }
 export function evaluateRequired(needsJson,eventName,suite=''){

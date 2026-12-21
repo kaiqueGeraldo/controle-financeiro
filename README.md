@@ -169,3 +169,13 @@ Todas começam em `false`. Os avisos exigem a preferência do titular ativa, `RE
 - O resumo considera a semana anterior de segunda a domingo. Exclui previsões e transferências internas e inclui as taxas realizadas.
 - Cada envio agendado aguarda a resposta por até 15 segundos. Falhas não entram em uma fila de reenvio. A aceitação pelo provedor não comprova entrega. Confira também as mensagens transacionais antes de desativar `RESEND_SINGLE_DELIVERY`.
 - Para suspender uma rotina, desative sua opção e reinicie a réplica de forma controlada. Confira os registros e os bloqueios no banco antes de retomar.
+
+## Publicação automática após a CI
+
+Um push na main que altera o frontend, o backend ou .github executa smoke e expanded. O job publish exige required aprovado, a variável de repositório CF_AUTO_DEPLOY=true e o ambiente Production restrito à branch main. Pull requests e disparos manuais não publicam. Deixe os gatilhos de publicação direta dos provedores desligados.
+
+No ambiente Production, configure RAILWAY_TOKEN do projeto, VERCEL_TOKEN da equipe e BFF_UPSTREAM_ACCESS_KEY. Na Vercel, limite a chave sensível do BFF e BACKEND_API_URL a Production. Nunca inclua valores no repositório.
+
+O fluxo verifica os dois destinos antes de escrever. Compara a árvore de cada serviço com sua versão ativa. Uma alteração só na CI verifica os acessos sem reiniciar versões idênticas. O Railway recebe o JAR da expanded da própria execução, verificado no build e na inicialização. A árvore das migrations V17 é fixa até nova revisão. A Vercel compila o frontend da revisão testada e troca somente o alias protegido após conferir o SSO e o redirecionamento antigo.
+
+As duas publicações não são atômicas. Mantenha compatibilidade com o frontend anterior. Se a promoção falhar, o fluxo tenta devolver o alias ao destino anterior quando ainda controla a troca. Em caso de falha parcial ou cancelamento, desative CF_AUTO_DEPLOY, confira IDs, imagens e aliases ativos e restaure a versão anterior do serviço afetado se necessário. Não reverta o banco automaticamente. Uma revisão ativa desconhecida bloqueia a publicação até reconciliação.
