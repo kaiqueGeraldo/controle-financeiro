@@ -22,7 +22,7 @@ public interface PlanItemRepository extends JpaRepository<PlanItem, UUID> {
 
     Optional<PlanItem> findByPlanIdAndCardId(UUID planId, UUID cardId);
 
-    @Query("SELECT p FROM PlanItem p WHERE p.plan.user.id = :userId AND p.dueDate = :targetDate AND p.status = 'PENDING' ORDER BY p.orderIndex, p.id")
+    @Query("SELECT p FROM PlanItem p WHERE p.plan.user.id = :userId AND p.dueDate = :targetDate AND p.status = 'PENDING' AND p.amount > 0 ORDER BY p.orderIndex, p.id")
     List<PlanItem> findPendingByUserIdAndDate(@Param("userId") UUID userId, @Param("targetDate") java.time.LocalDate targetDate);
 
     List<PlanItem> findAllByCategoryId(UUID categoryId);

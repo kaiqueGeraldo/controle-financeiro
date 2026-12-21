@@ -3,6 +3,7 @@ package com.controlefinanceiro.api.infra.mail;
 import com.controlefinanceiro.api.infra.operations.OperationsState;
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.MediaType;
+import com.controlefinanceiro.api.infra.ProviderHttpClient;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.RequestBody;
@@ -10,12 +11,16 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.web.util.HtmlUtils;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -33,11 +38,7 @@ public class EmailService {
     private static final JsonMapper REQUEST_MAPPER = JsonMapper.builder().build();
     private static final MediaType JSON = MediaType.get("application/json");
 
-    private final OkHttpClient client = new OkHttpClient.Builder()
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .retryOnConnectionFailure(false)
-            .build();
+    private final OkHttpClient client = ProviderHttpClient.singleAttempt(Duration.ofSeconds(15));
 
     @Autowired private OperationsState operations;
 
@@ -60,11 +61,16 @@ public class EmailService {
         send(to, subject, title, bodyContent, UUID.randomUUID().toString());
     }
 
-    @Async("emailTaskExecutor")
+    // Keep the scheduler lock until the bounded HTTP attempt has finished.
     public void sendScheduledEmail(String to, String subject, String title, String body, String deliveryId) {
         if (!operations.jobsEnabled() || singleDelivery || allowedRecipient == null
                 || !allowedRecipient.equals(to) || !MAILBOX.matcher(to).matches()) return;
         if (deliveryId == null || !DELIVERY_ID.matcher(deliveryId).matches()) return;
+        try {
+            LocalDate.parse(deliveryId.substring(deliveryId.lastIndexOf(':') + 1));
+        } catch (DateTimeParseException invalidDate) {
+            return;
+        }
         send(to, subject, title, body, scheduledKey(deliveryId));
     }
 
@@ -146,6 +152,6 @@ public class EmailService {
             </table>
         </body>
         </html>
-        """.formatted(title, body);
+        """.formatted(HtmlUtils.htmlEscape(title), body);
     }
 }

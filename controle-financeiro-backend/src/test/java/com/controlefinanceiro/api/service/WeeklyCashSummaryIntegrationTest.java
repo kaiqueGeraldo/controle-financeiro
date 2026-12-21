@@ -94,6 +94,52 @@ class WeeklyCashSummaryIntegrationTest extends PostgresIntegrationTest {
         assertThatIllegalArgumentException().isThrownBy(() -> summary.forUser(UUID.randomUUID(), SUNDAY, MONDAY));
     }
 
+    @Test
+    void countsOnlyThisWeeksSettlementAndReversalEvenAfterArchival() {
+        User owner = user();
+        Account source = account(owner);
+        var forecast = add(source, MONDAY, INCOME, TransactionOrigin.USER, "90.00");
+        forecast.setPaid(false);
+        forecast.markForecastSettlement(new BigDecimal("23.45"));
+        add(source, SUNDAY, INCOME, TransactionOrigin.SETTLEMENT, "23.45").setSettlementOfId(forecast.getId());
+        var cancelled = add(source, MONDAY, EXPENSE, TransactionOrigin.USER, "12.00");
+        cancelled.setPaid(false);
+        cancelled.cancelForecast();
+        var previous = add(source, MONDAY.minusDays(1), INCOME, TransactionOrigin.USER, "8.90");
+        previous.markReversed();
+        add(source, MONDAY, INCOME, TransactionOrigin.REVERSAL, "8.90").setReversalOfId(previous.getId());
+        source.setArchived(true);
+        transactions.flush();
+        var totals = summary.forUser(owner.getId(), MONDAY, SUNDAY).orElseThrow();
+        assertThat(totals.inflows()).isEqualByComparingTo("23.45");
+        assertThat(totals.outflows()).isEqualByComparingTo("8.90");
+    }
+
+    @Test
+    void suppressesKnownSubtotalIfAnotherSourceStartsMidweek() {
+        User owner = user();
+        add(account(owner), MONDAY, INCOME, TransactionOrigin.USER, "125.67");
+        var later = account(owner);
+        LocalDate opening = MONDAY.plusDays(2);
+        later.open(BigDecimal.ZERO, opening, opening.atStartOfDay().toInstant(ZoneOffset.UTC),
+                OpeningBalanceOrigin.USER_PROVIDED);
+        transactions.flush();
+        assertThat(summary.forUser(owner.getId(), MONDAY, SUNDAY)).isEmpty();
+    }
+
+    @Test
+    void suppressesOutOfRangeInflowsEvenWithANetBalanceInRange() {
+        Account source = account(user());
+        add(source, MONDAY, INCOME, TransactionOrigin.USER, "999999999999.99");
+        add(source, MONDAY, EXPENSE, TransactionOrigin.USER, "10.00");
+        transactions.flush();
+        assertThat(summary.forUser(source.getUser().getId(), MONDAY, SUNDAY).orElseThrow().inflows())
+                .isEqualByComparingTo("999999999999.99");
+        add(source, SUNDAY, INCOME, TransactionOrigin.USER, "0.01");
+        transactions.flush();
+        assertThat(summary.forUser(source.getUser().getId(), MONDAY, SUNDAY)).isEmpty();
+    }
+
     private User user() {
         User user = new User();
         user.setEmail(UUID.randomUUID() + "@example.invalid");

@@ -8,6 +8,8 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
@@ -28,6 +30,51 @@ class ScheduledEmailTest {
         var call = mock(okhttp3.Call.class);
         when(call.execute()).thenThrow(new java.io.IOException("simulated lost response"));
         when(client.newCall(any(Request.class))).thenReturn(call);
+    }
+
+    @Test
+    void rejectsImpossibleDatesAndMalformedRecipientsEvenWhenConfiguredAsAllowed() {
+        send(ID.replace("12-20", "02-30"));
+        for (String to : List.of("user@example.test;other@example.test", "user@example.test\r\nX: text",
+                "user @example.test", "owner@example.test<other@example.test>")) {
+            ReflectionTestUtils.setField(service, "allowedRecipient", to);
+            service.sendScheduledEmail(to, "subject", "title", "body", ID);
+        }
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    void sameOwnerAndDateUseDifferentKeysForBillAndSummary() {
+        send(ID);
+        send(ID.replace("weekly:", "bills:"));
+        var requests = ArgumentCaptor.forClass(Request.class);
+        verify(client, times(2)).newCall(requests.capture());
+        var keys = requests.getAllValues().stream().map(r -> r.header("Idempotency-Key")).toList();
+        assertThat(keys).doesNotHaveDuplicates().doesNotContainNull();
+    }
+
+    @Test
+    void rendersSingleRecipientAndEscapesTitleWithoutEscapingTemplateMarkup() throws Exception {
+        service.sendScheduledEmail(OWNER, "subject", "Olá, <b> &", "<p>ok</p>", ID);
+        var request = ArgumentCaptor.forClass(Request.class);
+        verify(client).newCall(request.capture());
+        var buffer = new okio.Buffer();
+        request.getValue().body().writeTo(buffer);
+        var payload = tools.jackson.databind.json.JsonMapper.builder().build().readTree(buffer.readUtf8());
+        assertThat(payload.get("to").size()).isOne();
+        assertThat(payload.get("to").get(0).asString()).isEqualTo(OWNER);
+        assertThat(payload.get("html").asString()).contains("&lt;b&gt; &amp;", "<p>ok</p>");
+    }
+
+    @Test
+    void scheduledCallsRemainBoundedAndUnderTheSchedulerLock() throws Exception {
+        var client = (OkHttpClient) ReflectionTestUtils.getField(new EmailService(), "client");
+        assertThat(client.callTimeoutMillis()).isBetween(1, 15_000);
+        assertThat(client.followRedirects()).isFalse();
+        assertThat(client.retryOnConnectionFailure()).isFalse();
+        var scheduled = EmailService.class.getMethod("sendScheduledEmail",
+                String.class, String.class, String.class, String.class, String.class);
+        assertThat(scheduled.isAnnotationPresent(org.springframework.scheduling.annotation.Async.class)).isFalse();
     }
 
     private void send(String id) {

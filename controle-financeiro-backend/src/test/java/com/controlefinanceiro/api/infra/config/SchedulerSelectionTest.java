@@ -54,6 +54,12 @@ class SchedulerSelectionTest {
     }
 
     @Test
+    void individualFlagWithoutGlobalPermissionCannotSchedule() {
+        runner.withPropertyValues("app.operations.writers-enabled=true", "app.operations.jobs.quotes-enabled=true")
+                .run(context -> assertThat(context).hasNotFailed().doesNotHaveBean(SchedulerConfig.class));
+    }
+
+    @Test
     void noRoutineIsImplicitlySelected() {
         runner.withPropertyValues("app.operations.writers-enabled=true", "app.operations.jobs-enabled=true")
                 .run(context -> {

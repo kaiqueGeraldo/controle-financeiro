@@ -20,7 +20,7 @@ import javax.sql.DataSource;
 
 @Configuration
 @ConditionalOnProperty(prefix = "app.operations", name = {"writers-enabled", "jobs-enabled"},
-        havingValue = "true", matchIfMissing = true)
+        havingValue = "true")
 @EnableScheduling
 @EnableSchedulerLock(defaultLockAtMostFor = "10m")
 public class SchedulerConfig {

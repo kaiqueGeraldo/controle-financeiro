@@ -151,14 +151,21 @@ Distribuído sob a [licença MIT](LICENSE).
 
 ## Agendamentos pessoais
 
-O perfil de adoção mantém os agendamentos desligados. Para executar uma rotina são necessários writers e jobs globais ativos e a opção individual correspondente. Antes da ativação, conferir o acesso do papel da aplicação à tabela de locks, o orçamento da BRAPI e o destinatário permitido.
+Os agendamentos ficam desligados por padrão em todos os perfis. Cada rotina requer `APP_OPERATIONS_WRITERS_ENABLED=true`, `APP_OPERATIONS_JOBS_ENABLED=true` e a opção individual correspondente. Antes da ativação, conferir o acesso do papel da aplicação à tabela de locks, o orçamento da BRAPI e o destinatário permitido.
 
 | Opção individual | Agenda no horário de São Paulo |
 | --- | --- |
 | `CF_JOBS_QUOTES_ENABLED` | A cada hora após a última execução, até 15 consultas por rodada |
 | `CF_JOBS_WEEKLY_SUMMARY_ENABLED` | Segunda às 8h, semana anterior completa, com caixa realizado |
-| `CF_JOBS_REMINDERS_ENABLED` | Diariamente às 8h para pendências de amanhã |
+| `CF_JOBS_REMINDERS_ENABLED` | Diariamente às 8h para pagamentos pendentes de amanhã com valor positivo |
 | `CF_JOBS_INVOICES_ENABLED` | Fechamento diário de faturas às 00h05 |
 | `CF_JOBS_HABITS_ENABLED` | Virada de hábitos às 00h05 |
 
 Todas começam em `false`. Os avisos exigem a preferência do titular ativa, `RESEND_ALLOWED_RECIPIENT` com um único endereço correspondente e modo de entrega única desligado. O mesmo transporte atende mensagens transacionais. Conferir essa consequência antes da liberação. Sem cobertura integral, o resumo não é enviado. As chaves de idempotência por titular, data e rotina complementam o lock entre réplicas, dentro da janela de deduplicação do provedor.
+
+**Limites operacionais**
+
+- Cotações usam uma consulta por símbolo para posições abertas. Uma avaliação manual tem prioridade no mesmo dia. A data gravada não distingue a ordem entre duas cotações do mesmo dia. O rodízio acima de 15 símbolos recomeça ao reiniciar a API.
+- O resumo considera a semana anterior de segunda a domingo. Exclui previsões e transferências internas e inclui as taxas realizadas.
+- Cada envio agendado aguarda a resposta por até 15 segundos. Falhas não entram em uma fila de reenvio. A aceitação pelo provedor não comprova entrega. Confira também as mensagens transacionais antes de desativar `RESEND_SINGLE_DELIVERY`.
+- Para suspender uma rotina, desative sua opção e reinicie a réplica de forma controlada. Confira os registros e os bloqueios no banco antes de retomar.
