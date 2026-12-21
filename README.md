@@ -149,10 +149,23 @@ Guarde credenciais, backups, planilhas e evidências com dados pessoais fora do 
 
 Distribuído sob a [licença MIT](LICENSE).
 
-## Publicação após a CI
+## Agendamentos pessoais
 
-A branch main executa smoke e expanded antes de required. O job publish fica restrito a push na main com required aprovado e variável de repositório `CF_AUTO_DEPLOY=true`. Mantenha os gatilhos diretos dos provedores desligados. Proteja a main e limite o ambiente GitHub Production à main. No ambiente, configure RAILWAY_TOKEN para o projeto de produção e VERCEL_TOKEN com escopo da equipe. Na Vercel, limite BACKEND_API_URL e BFF_UPSTREAM_ACCESS_KEY a Production. Nunca inclua valores nos commits.
+Os agendamentos ficam desligados por padrão em todos os perfis. Cada rotina requer `APP_OPERATIONS_WRITERS_ENABLED=true`, `APP_OPERATIONS_JOBS_ENABLED=true` e a opção individual correspondente. Antes da ativação, conferir o acesso do papel da aplicação à tabela de locks, o orçamento da BRAPI e o destinatário permitido.
 
-A primeira comparação usa a versão de produção 8f9c5853. As seguintes usam o histórico de publicações bem-sucedidas do GitHub Actions. A API usa o JAR da expanded da mesma execução e tentativa, com verificação de SHA-256 durante o empacotamento. Mudança nas migrations exige revisão e atualização explícita da árvore aprovada. A Vercel compila o frontend do commit verificado e recebe o domínio após conferir a proteção de acesso. PRs e disparos manuais de diagnóstico não publicam.
+| Opção individual | Agenda no horário de São Paulo |
+| --- | --- |
+| `CF_JOBS_QUOTES_ENABLED` | A cada hora após a última execução, até 15 consultas por rodada |
+| `CF_JOBS_WEEKLY_SUMMARY_ENABLED` | Segunda às 8h, semana anterior completa, com caixa realizado |
+| `CF_JOBS_REMINDERS_ENABLED` | Diariamente às 8h para pagamentos pendentes de amanhã com valor positivo |
+| `CF_JOBS_INVOICES_ENABLED` | Fechamento diário de faturas às 00h05 |
+| `CF_JOBS_HABITS_ENABLED` | Virada de hábitos às 00h05 |
 
-A promoção entre provedores não é atômica. Se houver falha, desligue CF_AUTO_DEPLOY, confira os IDs ativos e restaure a imagem anterior da API e o deployment anterior do site conforme necessário. Não reverta dados automaticamente. Antes de liberar a primeira execução valide as permissões e confira os destinos, o acesso protegido, as sondas e o login após a promoção.
+Todas começam em `false`. Os avisos exigem a preferência do titular ativa, `RESEND_ALLOWED_RECIPIENT` com um único endereço correspondente e modo de entrega única desligado. O mesmo transporte atende mensagens transacionais. Conferir essa consequência antes da liberação. Sem cobertura integral, o resumo não é enviado. As chaves de idempotência por titular, data e rotina complementam o lock entre réplicas, dentro da janela de deduplicação do provedor.
+
+**Limites operacionais**
+
+- Cotações usam uma consulta por símbolo para posições abertas. Uma avaliação manual tem prioridade no mesmo dia. A data gravada não distingue a ordem entre duas cotações do mesmo dia. O rodízio acima de 15 símbolos recomeça ao reiniciar a API.
+- O resumo considera a semana anterior de segunda a domingo. Exclui previsões e transferências internas e inclui as taxas realizadas.
+- Cada envio agendado aguarda a resposta por até 15 segundos. Falhas não entram em uma fila de reenvio. A aceitação pelo provedor não comprova entrega. Confira também as mensagens transacionais antes de desativar `RESEND_SINGLE_DELIVERY`.
+- Para suspender uma rotina, desative sua opção e reinicie a réplica de forma controlada. Confira os registros e os bloqueios no banco antes de retomar.

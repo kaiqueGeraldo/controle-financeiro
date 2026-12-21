@@ -2,10 +2,10 @@
 
 import { CreateHabitDTO, Habit } from "@/types";
 import { useProductToday } from "@/contexts/browserTodayContext";
-import { addCalendarDays, formatCalendarDate } from "@/utils/date";
+import { HabitCalendar } from "./habitCalendar";
 import { DialogLayer, dialogPanel } from "@/components/ui/dialogMotion";
 import { AnimatePresence, motion } from "framer-motion";
-import { Check, Flame, Loader2, Minus, Save, Trash2, X } from "lucide-react";
+import { Flame, Loader2, Save, Trash2, X } from "lucide-react";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { getGoalColorClass, getGoalIcon } from "../goals/goalItem";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
@@ -17,11 +17,6 @@ interface HabitDetailsProps {
   onUpdate: (id: string, data: Pick<CreateHabitDTO, "name" | "description">) => Promise<void>;
   onDelete: (id: string) => void;
 }
-
-const normalizeDate = (d: string | readonly [number, number, number]) =>
-  typeof d !== "string"
-    ? `${d[0]}-${String(d[1]).padStart(2, "0")}-${String(d[2]).padStart(2, "0")}`
-    : d;
 
 export function HabitDetails({
   isOpen,
@@ -77,14 +72,6 @@ export function HabitDetails({
 
   const colorClass = getGoalColorClass(habit.color);
   const [textColor, bgColor] = colorClass.split(" ");
-
-  const last28Days = todayStr ? Array.from({ length: 28 }, (_, i) =>
-    addCalendarDays(todayStr, i - 27)) : [];
-
-  const getLogStatus = (dateStr: string) => {
-    const log = habit.logs?.find((l) => normalizeDate(l.date) === dateStr);
-    return log?.status || "PENDING";
-  };
 
   return (
     <AnimatePresence>
@@ -193,41 +180,7 @@ export function HabitDetails({
               </div>
             </div>
 
-            {/* BODY */}
-            <div className="p-6 bg-bg-base/50">
-              <p className="text-xs text-text-muted uppercase font-bold tracking-wider mb-4">
-                Últimos 28 dias · horário de Brasília
-              </p>
-              <div className="grid grid-cols-7 gap-2">
-                {last28Days.map((dateStr) => {
-                  const status = getLogStatus(dateStr);
-                  const isToday = dateStr === todayStr;
-
-                  let squareClass = "bg-bg-surface border-border-divider";
-                  if (status === "COMPLETED")
-                    squareClass = `${bgColor} ${textColor} border-transparent`;
-                  if (status === "SKIPPED")
-                    squareClass =
-                      "bg-yellow-500/20 border-yellow-500/30 text-yellow-500";
-                  if (status === "FAILED")
-                    squareClass =
-                      "bg-rose-500/20 border-rose-500/30 text-rose-500";
-
-                  return (
-                    <div
-                      key={dateStr}
-                      title={formatCalendarDate(dateStr)}
-                      aria-current={isToday ? "date" : undefined}
-                      className={`aspect-square rounded-lg border flex items-center justify-center transition-colors ${squareClass} ${isToday ? "ring-2 ring-offset-2 ring-offset-bg-base ring-emerald-500/50" : ""}`}
-                    >
-                      {status === "SKIPPED" && <Minus size={14} />}
-                      {status === "FAILED" && <X size={14} />}
-                      {status === "COMPLETED" && <Check size={14} />}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+            {todayStr && <HabitCalendar key={habit.id} habit={habit} today={todayStr} />}
 
             {/* FOOTER ACTIONS */}
             <div className="p-6 border-t border-border-divider bg-bg-surface grid grid-cols-2 gap-4">

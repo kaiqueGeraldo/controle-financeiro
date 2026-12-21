@@ -447,6 +447,41 @@ class Cf021ReportingIntegrationTest extends PostgresIntegrationTest {
         assertThat(incomplete.valuationComplete()).isFalse();
     }
 
+    @Test
+    void receivablesAreScopedAndPagedByDueDateBeforeLoadingBalances() throws Exception {
+        User owner = new User();
+        owner.setNome("Recebimentos");
+        owner.setEmail(UUID.randomUUID() + "@example.invalid");
+        owner.setSenha("synthetic");
+        users.save(owner);
+        Account account = new Account();
+        account.setUser(owner);
+        account.setName("Corrente");
+        account.setType(AccountType.CHECKING);
+        account.setBalance(BigDecimal.ZERO);
+        accounts.save(account);
+        var pending = save(owner, account, "40", TransactionType.INCOME, TransactionOrigin.USER, false, DAY.minusMonths(1));
+        pending.setDueDate(DAY);
+        var partial = save(owner, account, "50", TransactionType.INCOME, TransactionOrigin.USER, false, DAY.plusDays(1));
+        partial.markForecastSettlement(BigDecimal.TEN);
+        var payment = save(owner, account, "10", TransactionType.INCOME, TransactionOrigin.SETTLEMENT, true, DAY);
+        payment.setSettlementOfId(partial.getId());
+        save(owner, account, "25", TransactionType.EXPENSE, TransactionOrigin.USER, false, DAY);
+        save(owner, account, "15", TransactionType.INCOME, TransactionOrigin.USER, false, DAY).cancelForecast();
+        save(owner, account, "18", TransactionType.INCOME, TransactionOrigin.USER, false, DAY.plusMonths(1));
+        String auth = "Bearer " + tokens.generateToken(owner);
+        String url = "/transactions?month=9&year=2026&receivable=true&size=1";
+        mvc.perform(get(url).header("Authorization",auth)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.page.totalElements").value(2))
+                .andExpect(jsonPath("$.content[0].id").value(pending.getId().toString()));
+        mvc.perform(get(url+"&page=1&accountId="+account.getId()).header("Authorization",auth))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].remainingAmount").value(40.0));
+        mvc.perform(get(url+"&accountId="+UUID.randomUUID()).header("Authorization",auth))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content").isEmpty());
+        mvc.perform(get(url+"&type=EXPENSE").header("Authorization",auth)).andExpect(status().isBadRequest());
+        assertThat(transactions.findReceivables(UUID.randomUUID(), DAY, DAY.plusDays(1), null, PageRequest.of(0, 10))).isEmpty();
+    }
+
     private Transaction save(User user, Account account, String amount, TransactionType type,
                       TransactionOrigin origin, boolean paid, LocalDate date) {
         Transaction transaction = new Transaction();

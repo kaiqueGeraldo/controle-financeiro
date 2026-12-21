@@ -162,3 +162,21 @@ test("carregar a próxima página preserva uma edição em andamento na primeira
   expect(items).toHaveLength(2);
   await act(async () => { confirm(); await mutation; });
 });
+
+test("A receber usa vencimento, cache próprio e não solicita totais realizados", async () => {
+  const { result, pick } = await mount();
+  api.list.mockResolvedValueOnce({ data: { content: [
+    { id: "parcial", date: "2026-12-02", dueDate: "2026-12-12" },
+    { id: "aberto", date: "2026-12-05" },
+  ], page: { number: 0, totalPages: 1 } } });
+  await act(async () => result.current.setFilterType("RECEIVABLE"));
+  expect(api.list).toHaveBeenLastCalledWith(expect.objectContaining({ receivable: true, type: "INCOME", page: 0 }));
+  expect(api.totals).toHaveBeenCalledTimes(1);
+  expect(result.current.summary).toBeNull();
+  expect(result.current.groupedTransactions.map(g => g.date)).toEqual(["2026-12-05", "2026-12-12"]);
+  await pick("INCOME");
+  expect(api.totals).toHaveBeenCalledTimes(2);
+  await act(async () => result.current.setFilterType("RECEIVABLE"));
+  expect(api.list).toHaveBeenCalledTimes(3);
+  expect(result.current.summary).toBeNull();
+});

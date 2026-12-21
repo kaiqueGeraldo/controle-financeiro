@@ -12,6 +12,7 @@ export const transactionService = {
     });
   },
   getAll: async (params?: { 
+    receivable?: boolean;
     page?: number; 
     size?: number; 
     accountId?: string; 
@@ -23,6 +24,7 @@ export const transactionService = {
     const queryParams = new URLSearchParams();
     
     if (params) {
+      if (params.receivable) queryParams.set("receivable", "true");
       if (params.page !== undefined) queryParams.append("page", params.page.toString());
       if (params.size !== undefined) queryParams.append("size", params.size.toString());
       if (params.accountId && params.accountId !== "todas") queryParams.append("accountId", params.accountId);

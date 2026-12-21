@@ -17,7 +17,7 @@ const MAX_FILTERS = 8;
 
 interface ExtractCacheData {
   transactions: Transaction[];
-  summary: import("@/types").CashSummaryResponse;
+  summary: import("@/types").CashSummaryResponse | null;
   fetchedAt: number;
   hasMore: boolean;
 }
@@ -48,7 +48,7 @@ export function useExtract() {
     string | null
   >(null);
   const [dateRef, setDateRef] = useState(new Date());
-  const [filterType, setFilterType] = useState<"todos" | "INCOME" | "EXPENSE" | "TRANSFER">(
+  const [filterType, setFilterType] = useState<"todos" | "INCOME" | "EXPENSE" | "TRANSFER" | "RECEIVABLE">(
     "todos",
   );
   const [accountFilter, setAccountFilter] = useState<{ owner: string; accountId: string } | null>(null);
@@ -113,11 +113,12 @@ export function useExtract() {
           size: 30,
           month,
           year,
-          type: filterType === "todos" ? undefined : filterType,
+          type: filterType === "todos" ? undefined : filterType === "RECEIVABLE" ? "INCOME" : filterType,
+          ...(filterType === "RECEIVABLE" && { receivable: true }),
           accountId: filterAccountId === "todas" ? undefined : filterAccountId,
           signal: request.signal,
         });
-        const summaryRequest = append ? null : transactionService.getSummary({
+        const summaryRequest = append || filterType === "RECEIVABLE" ? null : transactionService.getSummary({
           month, year,
           type: filterType,
           accountId: filterAccountId,
@@ -142,19 +143,19 @@ export function useExtract() {
           }
           setTransactions(current => [...current, ...newData.content]);
         } else {
-          if (!summaryRes?.data) throw new Error("Resumo global do extrato indisponível.");
+          if (filterType !== "RECEIVABLE" && !summaryRes?.data) throw new Error("Resumo global do extrato indisponível.");
           if (cache.size >= MAX_FILTERS) {
             const oldest = cache.keys().next();
             if (!oldest.done) cache.delete(oldest.value);
           }
           cache.set(cacheKey, {
             transactions: newData.content,
-            summary: summaryRes.data,
+            summary: summaryRes?.data ?? null,
             fetchedAt: Date.now(),
             hasMore: more,
           });
           setTransactions(newData.content);
-          setSummary(summaryRes.data);
+          setSummary(summaryRes?.data ?? null);
           setLoaded({ owner: userId, key: cacheKey });
         }
         setHasMore(more);
@@ -238,12 +239,13 @@ export function useExtract() {
   const groupedTransactions = useMemo(() => {
     const groups: { [key: string]: Transaction[] } = {};
     transactions.forEach((t) => {
-      if (!groups[t.date]) groups[t.date] = [];
-      groups[t.date].push(t);
+      const day = filterType === "RECEIVABLE" ? t.dueDate ?? t.date : t.date;
+      if (!groups[day]) groups[day] = [];
+      groups[day].push(t);
     });
 
     return Object.keys(groups)
-      .sort((a, b) => b.localeCompare(a))
+      .sort((a, b) => filterType === "RECEIVABLE" ? a.localeCompare(b) : b.localeCompare(a))
       .map((date) => ({
         date,
         items: groups[date].sort(
@@ -251,7 +253,7 @@ export function useExtract() {
             compareOperationTime(a, b),
         ),
       }));
-  }, [transactions]);
+  }, [transactions, filterType]);
 
   const currentViewValue = dateRef.getFullYear() * 12 + dateRef.getMonth();
   const minLimitValue = 2025 * 12 + 0;

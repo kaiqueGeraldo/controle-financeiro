@@ -8,6 +8,7 @@ import { TransactionItem } from "@/components/screens/extract/transactionItem";
 import { useTransactionModals } from "@/contexts/modals/transactionModalContext";
 import { useExtract } from "@/hooks/useExtract";
 import { useSidebar } from "@/hooks/useSidebar";
+import { useProductToday } from "@/contexts/browserTodayContext";
 import { formatCalendarDate } from "@/utils/date";
 import {useMemo, useState} from "react";
 import {useUser} from "@/hooks/useUser";
@@ -35,6 +36,14 @@ function observeExtractHeader(header: HTMLElement | null) {
   const observer = new ResizeObserver(update);
   observer.observe(header, { box: "border-box" });
   return () => observer.disconnect();
+}
+
+function DueBadge({ day }: { day: string }) {
+  const today = useProductToday();
+  if (!today || day > today) return null;
+  return <span className={day < today ? "ml-2 text-rose-500" : "ml-2 text-amber-500"}>
+    {day < today ? "Vencido" : "Vence hoje"}
+  </span>;
 }
 
 export default function ExtractScreen() {
@@ -78,7 +87,7 @@ export default function ExtractScreen() {
   );
 
   async function exportPeriod() {
-    if(exporting)return;setExporting(true);setExportError(null);
+    if(exporting || filters.type === "RECEIVABLE")return;setExporting(true);setExportError(null);
     try {
       const result=await transactionService.exportExcel({month:filters.date.getMonth()+1,year:filters.date.getFullYear(),type:filters.type,accountId:filters.accountId});
       const url=URL.createObjectURL(result.data);const link=document.createElement("a");link.href=url;
@@ -181,15 +190,15 @@ export default function ExtractScreen() {
             filterType={filters.type}
             setFilterType={setFilterType}
           />
-          <button type="button" onClick={exportPeriod} disabled={exporting||isFiltering} className="self-start px-3 py-2 rounded-lg border border-border-divider text-sm">{exporting?"Gerando arquivo…":"Exportar período"}</button>
-          {exportError&&<p role="alert" className="text-sm text-amber-400">{exportError}</p>}
+          {filters.type !== "RECEIVABLE" && <button type="button" onClick={exportPeriod} disabled={exporting||isFiltering} className="self-start px-3 py-2 rounded-lg border border-border-divider text-sm">{exporting?"Gerando arquivo…":"Exportar período"}</button>}
+          {filters.type !== "RECEIVABLE" && exportError&&<p role="alert" className="text-sm text-amber-400">{exportError}</p>}
         </div>
       </header>
 
       <main className="px-6 md:px-8 max-w-5xl mx-auto mt-6 space-y-8">
         {error&&<p role="alert" className="text-sm text-amber-400">Leitura do extrato indisponível. Recupere os dados no modal para concluir a intenção confirmada.</p>}
         {/* CARDS DE RESUMO */}
-        {summary ? <ExtractSummary
+        {filters.type === "RECEIVABLE" ? null : summary ? <ExtractSummary
           entries={summary.entries}
           exits={summary.exits}
           balance={summary.balance}
@@ -208,7 +217,7 @@ export default function ExtractScreen() {
               <AlertCircle className="w-8 h-8 text-zinc-700" />
             </div>
             <p className="text-text-muted font-medium">
-              Nenhuma movimentação encontrada.
+              {filters.type === "RECEIVABLE" ? "Nenhuma receita em aberto neste mês." : "Nenhuma movimentação encontrada."}
             </p>
             <p className="text-text-muted text-sm mt-1">
               Tente mudar os filtros ou o mês.
@@ -223,6 +232,7 @@ export default function ExtractScreen() {
                   {formatCalendarDate(grupo.date, {
                     day: "2-digit", month: "short", weekday: "short",
                   })}
+                  {filters.type === "RECEIVABLE" && <DueBadge day={grupo.date} />}
                 </h3>
 
                 <div className="bg-bg-surface border border-border-divider rounded-2xl overflow-hidden shadow-sm">
@@ -248,7 +258,7 @@ export default function ExtractScreen() {
                   {isLoadingMore ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
-                    "Carregar mais antigas"
+                    filters.type === "RECEIVABLE" ? "Carregar mais receitas" : "Carregar mais antigas"
                   )}
                 </button>
               </div>
