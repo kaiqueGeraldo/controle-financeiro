@@ -33,7 +33,7 @@ import java.util.regex.Pattern;
 public class EmailService {
 
     private static final Pattern DELIVERY_ID = Pattern.compile(
-            "(?:weekly|bills):[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}:[0-9]{4}-[0-9]{2}-[0-9]{2}");
+            "(?:weekly|bills|invoice):[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}:[0-9]{4}-[0-9]{2}-[0-9]{2}");
     private static final Pattern MAILBOX = Pattern.compile("[^\\s@,;<>\\p{Cntrl}]+@[^\\s@,;<>\\p{Cntrl}]+");
     private static final JsonMapper REQUEST_MAPPER = JsonMapper.builder().build();
     private static final MediaType JSON = MediaType.get("application/json");

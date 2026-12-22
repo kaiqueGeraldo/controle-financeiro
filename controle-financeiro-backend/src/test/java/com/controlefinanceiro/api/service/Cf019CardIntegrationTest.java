@@ -423,15 +423,12 @@ class Cf019CardIntegrationTest extends PostgresIntegrationTest {
         assertThat(outstanding(fixture.card().getId())).isEqualByComparingTo("100.00");
     }
 
-    @Test
-    void closingCronRetriesAfterRollbackAndNeverClosesOrNotifiesTwice() {
-        Fixture fixture = fixture(20, 28);
-        service.createTransaction(purchase(fixture, "100.00", LocalDate.of(2026, 9, 19), 1), fixture.owner());
-        Invoice invoice = invoices.findByStatusWithCardAndUser(InvoiceStatus.OPEN).stream()
-                .filter(candidate -> candidate.getCard().getId().equals(fixture.card().getId()))
-                .findFirst().orElseThrow();
+    @Autowired org.springframework.context.ApplicationEventPublisher events;
+    @Autowired CardPaymentRepository payments;
+
+    private InvoiceCronService closingCron(Invoice invoice) {
         InvoiceRepository limited = mock(InvoiceRepository.class, delegatesTo(invoices));
-        doReturn(List.of(invoice)).when(limited).findByStatusWithCardAndUser(InvoiceStatus.OPEN);
+        doReturn(List.of(invoice)).when(limited).findForClosing(any(LocalDate.class));
         InvoiceCronService cron = new InvoiceCronService();
         ReflectionTestUtils.setField(cron, "invoiceRepository", limited);
         ReflectionTestUtils.setField(cron, "cardRepository", cards);
@@ -442,6 +439,184 @@ class Cf019CardIntegrationTest extends PostgresIntegrationTest {
         ReflectionTestUtils.setField(cron, "clock", Clock.fixed(
                 Instant.parse("2026-09-20T03:05:00Z"), ZoneId.of("America/Sao_Paulo")));
 
+        ReflectionTestUtils.setField(cron, "events", events);
+        ReflectionTestUtils.setField(cron, "payments", payments);
+        return cron;
+    }
+
+    private PayInvoiceDTO augustPayment(Account account) {
+        return new PayInvoiceDTO(account.getId(), new BigDecimal("30.00"),
+                LocalDate.of(2026, 9, 21), "10:00", 8, 2026, "CF019 agosto", false);
+    }
+
+    @Test
+    void lateRollIntoPrepaidClosedCycleRestoresPayablePlanWithoutReopeningPurchases() {
+        Fixture f = fixture(20, 28);
+        UUID card = f.card().getId();
+        Account source = account(f.owner());
+        service.createTransaction(purchase(f, "100.00", LocalDate.of(2026, 8, 19), 1), f.owner());
+        service.createTransaction(purchase(f, "50.00", LocalDate.of(2026, 9, 19), 1), f.owner());
+        service.payInvoice(card, payment(source, "50.00", true), f.owner());
+        closingCron(september(f)).processInvoiceClosing();
+        assertThat(service.getInvoiceDetails(card, 9, 2026, f.owner()).status()).isEqualTo("PAID");
+
+        service.payInvoice(card, augustPayment(source), f.owner());
+        var details = service.getInvoiceDetails(card, 9, 2026, f.owner());
+        assertThat(details.status()).isEqualTo("CLOSED");
+        assertThat(details.payableAmount()).isEqualByComparingTo("70");
+        assertThat(plannedAmount(f, 9)).isEqualByComparingTo("70");
+        service.payInvoice(card, payment(source, "70.00", false), f.owner());
+        assertThat(outstanding(card)).isZero();
+        assertThat(accounts.findById(source.getId()).orElseThrow().getBalance()).isEqualByComparingTo("850");
+    }
+
+    @Test
+    void lateRollAcrossAlreadyRolledCycleUpdatesTerminalPlan() {
+        Fixture f = fixture(20, 28);
+        UUID card = f.card().getId();
+        Account source = account(f.owner());
+        service.createTransaction(purchase(f, "100.00", LocalDate.of(2026, 8, 19), 1), f.owner());
+        service.createTransaction(purchase(f, "50.00", LocalDate.of(2026, 9, 19), 1), f.owner());
+        service.payInvoice(card, payment(source, "20.00", false), f.owner());
+        assertThat(plannedAmount(f, 10)).isEqualByComparingTo("30");
+        service.payInvoice(card, augustPayment(source), f.owner());
+        assertThat(service.getInvoiceDetails(card, 9, 2026, f.owner()).status()).isEqualTo("ROLLED");
+        assertThat(plannedAmount(f, 9)).isZero();
+        assertThat(plannedAmount(f, 10)).isEqualByComparingTo("100");
+        service.payInvoice(card, new PayInvoiceDTO(source.getId(), new BigDecimal("100.00"),
+                LocalDate.of(2026, 10, 28), "10:00", 10, 2026, "CF019 outubro", false), f.owner());
+        assertThat(outstanding(card)).isZero();
+    }
+
+    @Test
+    void refundOfEntireCurrentPurchasePreservesCarriedBalanceInClosedCycle() {
+        Fixture f = fixture(20, 28);
+        UUID card = f.card().getId();
+        Account source = account(f.owner());
+        service.createTransaction(purchase(f, "100.00", LocalDate.of(2026, 8, 19), 1), f.owner());
+        UUID purchaseId = service.createTransaction(purchase(f, "50.00", LocalDate.of(2026, 9, 19), 1), f.owner());
+        closingCron(september(f)).processInvoiceClosing();
+        service.payInvoice(card, augustPayment(source), f.owner());
+        service.refundPurchase(purchaseId, new BigDecimal("50.00"),
+                LocalDate.of(2026, 9, 22), UUID.randomUUID(), f.owner());
+        assertThat(service.getInvoiceDetails(card, 9, 2026, f.owner()).status()).isEqualTo("CLOSED");
+        assertThat(plannedAmount(f, 9)).isEqualByComparingTo("70");
+        service.payInvoice(card, payment(source, "70.00", false), f.owner());
+        assertThat(outstanding(card)).isZero();
+    }
+
+    private Invoice september(Fixture fixture) {
+        return invoices.findForClosing(LocalDate.of(2026, 9, 20)).stream()
+                .filter(candidate -> candidate.getCard().getId().equals(fixture.card().getId()))
+                .filter(candidate -> candidate.getMonth() == 9 && candidate.getYear() == 2026)
+                .findFirst().orElseThrow();
+    }
+
+    @Test
+    void simultaneousClosingsSendOneEscapedNoticeForTheNetBalance() throws Exception {
+        Fixture fixture = fixture(20, 28);
+        fixture.card().setName("<b>A&B</b>");
+        cards.save(fixture.card());
+        service.createTransaction(purchase(fixture, "100.00", LocalDate.of(2026, 9, 19), 1), fixture.owner());
+        service.payInvoice(fixture.card().getId(), payment(account(fixture.owner()), "30.00", true), fixture.owner());
+        Invoice invoice = september(fixture);
+        InvoiceCronService cron = closingCron(invoice);
+        CyclicBarrier start = new CyclicBarrier(2);
+        Callable<Void> task = () -> {
+            start.await(5, TimeUnit.SECONDS);
+            cron.processInvoiceClosing();
+            return null;
+        };
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            var first = pool.submit(task);
+            var second = pool.submit(task);
+            first.get(15, TimeUnit.SECONDS);
+            second.get(15, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(invoices.findById(invoice.getId()).orElseThrow().getStatus()).isEqualTo(InvoiceStatus.CLOSED);
+        verify(emailService).sendScheduledEmail(eq(fixture.owner().getEmail()), any(), any(),
+                argThat(body -> body.contains("70,00") && body.contains("28/09/2026")
+                        && body.contains("&lt;b&gt;A&amp;B&lt;/b&gt;") && !body.contains("<b>")),
+                eq("invoice:" + invoice.getId() + ":2026-09-20"));
+    }
+
+    @Test
+    void closingSettledInvoiceReconcilesPlanWithoutChargingOrNotifyingAgain() {
+        Fixture fixture = fixture(20, 28);
+        Account source = account(fixture.owner());
+        service.createTransaction(purchase(fixture, "100.00", LocalDate.of(2026, 9, 19), 1), fixture.owner());
+        service.payInvoice(fixture.card().getId(), payment(source, "100.00", true), fixture.owner());
+        Invoice invoice = september(fixture);
+        closingCron(invoice).processInvoiceClosing();
+        assertThat(invoices.findById(invoice.getId()).orElseThrow().getStatus()).isEqualTo(InvoiceStatus.PAID);
+        assertThat(sql.queryForObject("select status from plan_items where card_id=?", String.class,
+                fixture.card().getId())).isEqualTo("PAID");
+        assertThat(accounts.findById(source.getId()).orElseThrow().getBalance()).isEqualByComparingTo("900");
+        verify(emailService, never()).sendScheduledEmail(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void creditAppliedAtPurchaseSettlesAtClosingWithoutDuplicatingCashFlow() {
+        Fixture fixture = fixture(20, 28);
+        fixture.card().setCreditBalance(new BigDecimal("125.00"));
+        cards.save(fixture.card());
+        service.createTransaction(purchase(fixture, "100.00", LocalDate.of(2026, 9, 19), 1), fixture.owner());
+        Invoice invoice = september(fixture);
+        closingCron(invoice).processInvoiceClosing();
+        assertThat(invoices.findById(invoice.getId()).orElseThrow().getStatus()).isEqualTo(InvoiceStatus.PAID);
+        assertThat(cards.findById(fixture.card().getId()).orElseThrow().getCreditBalance()).isEqualByComparingTo("25");
+        assertThat(payments.existsByInvoiceId(invoice.getId())).isFalse();
+        verify(emailService, never()).sendScheduledEmail(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void prepaymentOfOnlyRolledDebtSettlesEmptyTargetAtClosing() {
+        Fixture fixture = fixture(20, 28);
+        Account source = account(fixture.owner());
+        UUID card = fixture.card().getId();
+        service.createTransaction(purchase(fixture, "100.00", LocalDate.of(2026, 9, 19), 1), fixture.owner());
+        service.payInvoice(card, payment(source, "30.00", false), fixture.owner());
+        service.payInvoice(card, new PayInvoiceDTO(source.getId(), new BigDecimal("70.00"),
+                LocalDate.of(2026, 10, 15), "10:00", 10, 2026, "CF019", true), fixture.owner());
+        Invoice target = invoices.findForClosing(LocalDate.of(2026, 10, 20)).stream()
+                .filter(i -> i.getCard().getId().equals(card) && i.getMonth() == 10).findFirst().orElseThrow();
+        InvoiceCronService cron = closingCron(target);
+        ReflectionTestUtils.setField(cron, "clock", Clock.fixed(
+                Instant.parse("2026-10-20T03:05:00Z"), ZoneId.of("America/Sao_Paulo")));
+        cron.processInvoiceClosing();
+        assertThat(invoices.findById(target.getId()).orElseThrow().getStatus()).isEqualTo(InvoiceStatus.PAID);
+        assertThat(accounts.findById(source.getId()).orElseThrow().getBalance()).isEqualByComparingTo("900");
+        verify(emailService, never()).sendScheduledEmail(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void staleSnapshotCannotCloseFutureInvoiceAndCurrentNotificationOptOutWins() {
+        Fixture fixture = fixture(20, 28);
+        service.createTransaction(purchase(fixture, "100.00", LocalDate.of(2026, 9, 19), 1), fixture.owner());
+        Invoice invoice = september(fixture);
+        InvoiceCronService cron = closingCron(invoice);
+        sql.update("update invoices set closing_date=date '2026-09-21' where id=?", invoice.getId());
+        cron.processInvoiceClosing();
+        assertThat(invoices.findById(invoice.getId()).orElseThrow().getStatus()).isEqualTo(InvoiceStatus.OPEN);
+        sql.update("update invoices set closing_date=date '2026-09-20' where id=?", invoice.getId());
+        fixture.owner().setNotifContas(false);
+        users.save(fixture.owner());
+        cron.processInvoiceClosing();
+        assertThat(invoices.findById(invoice.getId()).orElseThrow().getStatus()).isEqualTo(InvoiceStatus.CLOSED);
+        verify(emailService, never()).sendScheduledEmail(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void closingCronRetriesAfterRollbackAndNeverClosesOrNotifiesTwice() {
+        Fixture fixture = fixture(20, 28);
+        service.createTransaction(purchase(fixture, "100.00", LocalDate.of(2026, 9, 19), 1), fixture.owner());
+        Invoice invoice = invoices.findForClosing(LocalDate.of(2026, 9, 20)).stream()
+                .filter(candidate -> candidate.getCard().getId().equals(fixture.card().getId()))
+                .findFirst().orElseThrow();
+        InvoiceCronService cron = closingCron(invoice);
         sql.execute("""
                 create function cf019_reject_close() returns trigger language plpgsql as $$
                 begin
@@ -454,9 +629,10 @@ class Cf019CardIntegrationTest extends PostgresIntegrationTest {
         sql.execute("create trigger cf019_fail_close before update on invoices "
                 + "for each row execute function cf019_reject_close()");
         try {
-            cron.processInvoiceClosing();
+            assertThatThrownBy(cron::processInvoiceClosing).isInstanceOf(IllegalStateException.class)
+                    .hasMessage("Falha ao processar 1 fatura(s)");
             assertThat(invoices.findById(invoice.getId()).orElseThrow().getStatus()).isEqualTo(InvoiceStatus.OPEN);
-            verify(emailService, never()).sendTemplatedEmail(any(), any(), any(), any());
+            verify(emailService, never()).sendScheduledEmail(any(), any(), any(), any(), any());
         } finally {
             sql.execute("drop trigger cf019_fail_close on invoices");
             sql.execute("drop function cf019_reject_close()");
@@ -464,7 +640,7 @@ class Cf019CardIntegrationTest extends PostgresIntegrationTest {
         cron.processInvoiceClosing();
         cron.processInvoiceClosing();
         assertThat(invoices.findById(invoice.getId()).orElseThrow().getStatus()).isEqualTo(InvoiceStatus.CLOSED);
-        verify(emailService, times(1)).sendTemplatedEmail(any(), any(), any(), any());
+        verify(emailService, times(1)).sendScheduledEmail(any(), any(), any(), any(), any());
         assertThat(sql.queryForObject("select count(*) from card_transactions where invoice_id=?",
                 Integer.class, invoice.getId())).isOne();
     }

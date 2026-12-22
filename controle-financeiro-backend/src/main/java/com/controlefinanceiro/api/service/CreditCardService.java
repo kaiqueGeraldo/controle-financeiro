@@ -442,22 +442,13 @@ public class CreditCardService {
         BigDecimal total = cardTransactionRepository.sumAmountByInvoiceId(invoice.getId());
         BigDecimal ownOutstanding = cardTransactionRepository.sumOutstandingByInvoiceId(invoice.getId());
         BigDecimal payable = cardTransactionRepository.sumOutstandingUpTo(
-                cardId, month, year, includeRolled(invoice));
+                cardId, month, year, invoiceRepository.includeRolled(invoice));
 
         return new InvoiceDetailsDTO(invoice.getId(), month, year, invoice.getStatus().name(),
                 total, payable, payable.subtract(ownOutstanding), invoice.getDueDate(), invoice.getClosingDate(), transactions,
                 cardPaymentRepository.findByInvoiceIdOrderByPaymentDateDescCreatedAtDescIdAsc(invoice.getId()).stream()
                         .map(p -> new InvoiceDetailsDTO.Payment(p.getId(), p.getAccountId(), p.getAmount(), p.getPaymentDate(), p.isPrepayment()))
                         .toList());
-    }
-
-    private boolean includeRolled(Invoice invoice) {
-        YearMonth competence = YearMonth.of(invoice.getYear(), invoice.getMonth());
-        if (competence.equals(YearMonth.of(1, 1))) return false;
-        YearMonth previous = competence.minusMonths(1);
-        return invoiceRepository.findByCardIdAndMonthAndYear(
-                        invoice.getCard().getId(), previous.getMonthValue(), previous.getYear())
-                .filter(prior -> prior.getStatus() == InvoiceStatus.ROLLED).isPresent();
     }
 
     @Transactional
@@ -528,7 +519,8 @@ public class CreditCardService {
 
         for (Invoice invoice : affectedInvoices) {
             if (invoice.getStatus() == InvoiceStatus.ROLLED || invoice.getStatus() == InvoiceStatus.CLOSED) {
-                if (cardTransactionRepository.sumOutstandingByInvoiceId(invoice.getId()).signum() == 0) {
+                if (cardTransactionRepository.sumOutstandingUpTo(cardId, invoice.getMonth(), invoice.getYear(),
+                        invoiceRepository.includeRolled(invoice)).signum() == 0) {
                     invoice.setStatus(InvoiceStatus.PAID);
                 }
             }
@@ -604,7 +596,7 @@ public class CreditCardService {
                         invoice.getId(), data.accountId(), data.date(), data.amount(), prepayment)) {
             throw new BusinessRuleException("Pagamento já registrado. Use um identificador de operação para outro pagamento igual.");
         }
-        boolean includeRolled = includeRolled(invoice);
+        boolean includeRolled = invoiceRepository.includeRolled(invoice);
         if (cardTransactionRepository.countLegacyAdjustmentsUpTo(
                 cardId, data.month(), data.year(), includeRolled) > 0) {
             throw new BusinessRuleException("Fatura legada com ajustes sem conciliação; pagamento bloqueado.");
@@ -706,8 +698,23 @@ public class CreditCardService {
         YearMonth competence = YearMonth.of(invoice.getYear(), invoice.getMonth());
         if (competence.equals(YearMonth.of(9999, 12))) return;
         YearMonth next = competence.plusMonths(1);
-        invoiceRepository.findByCardIdAndMonthAndYear(invoice.getCard().getId(), next.getMonthValue(), next.getYear())
-                .ifPresent(found -> eventPublisher.publishEvent(new InvoiceChangedEvent(found)));
+        UUID cardId = invoice.getCard().getId();
+        Invoice target = invoiceRepository.findByCardIdAndMonthAndYear(
+                cardId, next.getMonthValue(), next.getYear()).orElse(null);
+        if (target == null) return;
+        // Intermediate ROLLED plans remain at zero. Only the terminal cycle carries the debt.
+        if (target.getStatus() == InvoiceStatus.ROLLED) {
+            target = invoiceRepository.firstAfterRolls(cardId, next.getYear(), next.getMonthValue(),
+                    org.springframework.data.domain.Limit.of(1))
+                    .orElseThrow(() -> new BusinessRuleException("Fatura rolada sem destino. Conciliação necessária."));
+        }
+        if (target.getStatus() == InvoiceStatus.PAID && invoiceRepository.includeRolled(target)
+                && cardTransactionRepository.sumOutstandingUpTo(
+                        cardId, target.getMonth(), target.getYear(), true).signum() > 0) {
+            // A late partial payment can carry debt into a previously settled bill.
+            target.setStatus(InvoiceStatus.CLOSED);
+        }
+        eventPublisher.publishEvent(new InvoiceChangedEvent(target));
     }
 
     @Transactional

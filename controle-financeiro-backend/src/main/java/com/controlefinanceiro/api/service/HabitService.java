@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -40,6 +41,7 @@ public class HabitService {
     public HabitResponseDTO create(CreateHabitDTO data, User user) {
         inventoryGuard.writer(user.getId());
         Habit habit = new Habit();
+        habit.setCreatedAt(LocalDateTime.now(clock));
         habit.setName(data.name());
         habit.setDescription(data.description());
         habit.setIcon(data.icon());

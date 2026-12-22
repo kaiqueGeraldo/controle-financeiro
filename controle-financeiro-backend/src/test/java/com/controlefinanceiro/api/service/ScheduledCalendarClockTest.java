@@ -52,8 +52,9 @@ class ScheduledCalendarClockTest {
         invoice.setClosingDate(LocalDate.of(2026, 9, 8));
         invoice.setDueDate(LocalDate.of(2026, 9, 20));
 
-        when(invoiceRepository.findByStatusWithCardAndUser(InvoiceStatus.OPEN)).thenReturn(List.of(invoice));
-        when(transactionRepository.findByInvoiceIdWithDetails(invoice.getId())).thenReturn(List.of());
+        when(invoiceRepository.findForClosing(any(LocalDate.class))).thenReturn(List.of(invoice));
+        when(transactionRepository.sumOutstandingUpTo(invoice.getCard().getId(), invoice.getMonth(),
+                invoice.getYear(), false)).thenReturn(java.math.BigDecimal.TEN);
         injectInvoiceDependencies(service, invoiceRepository, transactionRepository, emailService, transactionTemplate, invoice);
 
         ReflectionTestUtils.setField(service, "clock", Clock.fixed(
@@ -80,8 +81,9 @@ class ScheduledCalendarClockTest {
         invoice.setClosingDate(LocalDate.of(2024, 2, 29));
         invoice.setDueDate(LocalDate.of(2024, 3, 10));
 
-        when(invoiceRepository.findByStatusWithCardAndUser(InvoiceStatus.OPEN)).thenReturn(List.of(invoice));
-        when(transactionRepository.findByInvoiceIdWithDetails(invoice.getId())).thenReturn(List.of());
+        when(invoiceRepository.findForClosing(any(LocalDate.class))).thenReturn(List.of(invoice));
+        when(transactionRepository.sumOutstandingUpTo(invoice.getCard().getId(), invoice.getMonth(),
+                invoice.getYear(), false)).thenReturn(java.math.BigDecimal.TEN);
         injectInvoiceDependencies(service, invoiceRepository, transactionRepository, emailService, transactionTemplate, invoice);
         ReflectionTestUtils.setField(service, "clock", Clock.fixed(
                 Instant.parse("2024-02-29T15:00:00Z"), PRODUCT_ZONE));
@@ -102,8 +104,9 @@ class ScheduledCalendarClockTest {
         invoice.setClosingDate(LocalDate.of(2025, 12, 31));
         invoice.setDueDate(LocalDate.of(2026, 1, 10));
 
-        when(invoiceRepository.findByStatusWithCardAndUser(InvoiceStatus.OPEN)).thenReturn(List.of(invoice));
-        when(transactionRepository.findByInvoiceIdWithDetails(invoice.getId())).thenReturn(List.of());
+        when(invoiceRepository.findForClosing(any(LocalDate.class))).thenReturn(List.of(invoice));
+        when(transactionRepository.sumOutstandingUpTo(invoice.getCard().getId(), invoice.getMonth(),
+                invoice.getYear(), false)).thenReturn(java.math.BigDecimal.TEN);
         injectInvoiceDependencies(service, invoiceRepository, transactionRepository, emailService, transactionTemplate, invoice);
         ReflectionTestUtils.setField(service, "clock", Clock.fixed(
                 Instant.parse("2025-12-31T15:00:00Z"), PRODUCT_ZONE));

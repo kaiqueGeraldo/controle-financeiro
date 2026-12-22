@@ -12,6 +12,15 @@ import java.util.UUID;
 import java.util.Optional;
 
 public interface HabitRepository extends JpaRepository<Habit, UUID> {
+    // Local to the current cron transaction. Never relax a shorter database limit.
+    @Query(value = """
+            select set_config('lock_timeout', case
+                when current_setting('lock_timeout')::interval = interval '0'
+                  or current_setting('lock_timeout')::interval > interval '5 seconds'
+                then '5s' else current_setting('lock_timeout') end, true)
+            """, nativeQuery = true)
+    String limitCronLockWait();
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select h from Habit h where h.id = :id")
     Optional<Habit> findForUpdate(UUID id);

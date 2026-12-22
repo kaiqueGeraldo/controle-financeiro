@@ -17,7 +17,6 @@ import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.YearMonth;
 
 @Component
 public class InvoicePlanningListener {
@@ -32,11 +31,7 @@ public class InvoicePlanningListener {
         Invoice invoice = event.invoice();
         User user = invoice.getCard().getUser();
 
-        YearMonth competence = YearMonth.of(invoice.getYear(), invoice.getMonth());
-        YearMonth previous = competence.equals(YearMonth.of(1, 1)) ? null : competence.minusMonths(1);
-        boolean includeRolled = previous != null && invoiceRepository.findByCardIdAndMonthAndYear(
-                        invoice.getCard().getId(), previous.getMonthValue(), previous.getYear())
-                .filter(prior -> prior.getStatus() == InvoiceStatus.ROLLED).isPresent();
+        boolean includeRolled = invoiceRepository.includeRolled(invoice);
         BigDecimal totalDue = cardTransactionRepository.sumOutstandingUpTo(
                 invoice.getCard().getId(), invoice.getMonth(), invoice.getYear(), includeRolled);
 

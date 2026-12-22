@@ -71,6 +71,38 @@ describe("navegação por competência", () => {
     });
   });
 
+  test.each([
+    ["2027-02-28T02:59:59Z", 2027, 2],
+    ["2027-02-28T03:00:00Z", 2027, 3],
+    ["2028-02-28T03:00:00Z", 2028, 2],
+    ["2028-02-29T03:00:00Z", 2028, 3],
+    ["2027-12-31T03:00:00Z", 2028, 1],
+  ] as const)("fechamento nominal 31 no calendário de Brasília em %s", (instant, year, month) => {
+    vi.setSystemTime(new Date(instant));
+    const { result } = renderHook(() => useCards());
+    const card = { id: "card", closingDay: 31 } as Parameters<typeof result.current.selectCard>[0];
+    act(() => result.current.selectCard(card));
+    expect(result.current.viewDate).toEqual(new Date(year, month - 1, 1));
+  });
+
+  test("atualiza a fatura em exibição após a virada sem deslocar a competência", async () => {
+    vi.setSystemTime(new Date("2027-02-28T02:59:59Z"));
+    const invoice = { id: "feb", month: 2, year: 2027, totalAmount: 10, transactions: [] };
+    const details = vi.mocked(cardService.getInvoiceDetails)
+      .mockResolvedValueOnce({ status: 200, data: { ...invoice, status: "OPEN" } })
+      .mockResolvedValueOnce({ status: 200, data: { ...invoice, status: "CLOSED" } });
+    const { result } = renderHook(() => useCards());
+    act(() => result.current.selectCard({ id: "card", closingDay: 31, dueDay: 5, name: "Teste",
+      last4Digits: "1111", limit: 100, color: "#333", brand: "VISA", currentInvoiceValue: 10 }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(result.current.invoiceDetails?.status).toBe("OPEN");
+    await act(async () => { await vi.advanceTimersByTimeAsync(360_000); });
+    expect(details).toHaveBeenCalledTimes(2);
+    expect(details).toHaveBeenLastCalledWith("card", 2, 2027, expect.any(AbortSignal));
+    expect(result.current.invoiceDetails?.status).toBe("CLOSED");
+    expect(result.current.viewDate).toEqual(new Date(2027, 1, 1));
+  });
+
   test("cartões avançam janeiro/31 para fevereiro/01 e depois março/01", () => {
     const { result } = renderHook(() => useCards());
 

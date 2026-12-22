@@ -44,11 +44,12 @@ class ScheduledEmailTest {
     }
 
     @Test
-    void sameOwnerAndDateUseDifferentKeysForBillAndSummary() {
+    void scheduledDeliveryKeysDistinguishAllThreePurposes() {
         send(ID);
         send(ID.replace("weekly:", "bills:"));
+        send(ID.replace("weekly:", "invoice:"));
         var requests = ArgumentCaptor.forClass(Request.class);
-        verify(client, times(2)).newCall(requests.capture());
+        verify(client, times(3)).newCall(requests.capture());
         var keys = requests.getAllValues().stream().map(r -> r.header("Idempotency-Key")).toList();
         assertThat(keys).doesNotHaveDuplicates().doesNotContainNull();
     }
