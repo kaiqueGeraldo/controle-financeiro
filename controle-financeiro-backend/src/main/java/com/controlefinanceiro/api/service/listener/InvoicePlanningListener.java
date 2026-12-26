@@ -31,9 +31,9 @@ public class InvoicePlanningListener {
         Invoice invoice = event.invoice();
         User user = invoice.getCard().getUser();
 
-        boolean includeRolled = invoiceRepository.includeRolled(invoice);
+        int chainStart = invoiceRepository.chainStart(invoice);
         BigDecimal totalDue = cardTransactionRepository.sumOutstandingUpTo(
-                invoice.getCard().getId(), invoice.getMonth(), invoice.getYear(), includeRolled);
+                invoice.getCard().getId(), invoice.getMonth(), invoice.getYear(), chainStart);
 
         MonthlyPlan plan = monthlyPlanRepository.getOrCreate(user.getId(), invoice.getMonth(), invoice.getYear(), BigDecimal.ZERO);
 

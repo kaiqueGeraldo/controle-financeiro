@@ -35,9 +35,7 @@ public interface CardTransactionRepository extends JpaRepository<CardTransaction
 
     @Query("""
             SELECT c FROM CardTransaction c JOIN FETCH c.invoice i
-            WHERE i.card.id = :cardId AND ((i.year = :year AND i.month = :month)
-                OR (:includeRolled = true AND (i.year < :year OR (i.year = :year AND i.month < :month))
-                    AND i.status = com.controlefinanceiro.api.domain.card.InvoiceStatus.ROLLED))
+            WHERE i.card.id = :cardId AND i.year * 12 + i.month BETWEEN :chainStart AND (:year * 12 + :month)
               AND c.amount > 0 AND c.paidAmount + c.refundedAmount < c.amount
               AND (c.origin <> com.controlefinanceiro.api.domain.card.CardTransactionOrigin.LEGACY_UNKNOWN
                    OR i.status <> com.controlefinanceiro.api.domain.card.InvoiceStatus.PAID)
@@ -45,7 +43,7 @@ public interface CardTransactionRepository extends JpaRepository<CardTransaction
             """)
     List<CardTransaction> findOutstandingUpTo(@Param("cardId") UUID cardId,
                                                 @Param("month") int month, @Param("year") int year,
-                                                @Param("includeRolled") boolean includeRolled);
+                                                @Param("chainStart") int chainStart);
 
     @Query("""
             SELECT COALESCE(SUM(c.amount - c.paidAmount - c.refundedAmount), 0)
@@ -66,37 +64,33 @@ public interface CardTransactionRepository extends JpaRepository<CardTransaction
     @Query("""
             SELECT COALESCE(SUM(c.amount - c.paidAmount - c.refundedAmount), 0)
             FROM CardTransaction c JOIN c.invoice i
-            WHERE i.card.id = :cardId AND ((i.year = :year AND i.month = :month)
-                OR (:includeRolled = true AND (i.year < :year OR (i.year = :year AND i.month < :month))
-                    AND i.status = com.controlefinanceiro.api.domain.card.InvoiceStatus.ROLLED))
+            WHERE i.card.id = :cardId AND i.year * 12 + i.month BETWEEN :chainStart AND (:year * 12 + :month)
               AND c.amount > 0
               AND (c.origin <> com.controlefinanceiro.api.domain.card.CardTransactionOrigin.LEGACY_UNKNOWN
                    OR i.status <> com.controlefinanceiro.api.domain.card.InvoiceStatus.PAID)
             """)
     BigDecimal sumOutstandingUpTo(@Param("cardId") UUID cardId,
                                    @Param("month") int month, @Param("year") int year,
-                                   @Param("includeRolled") boolean includeRolled);
+                                   @Param("chainStart") int chainStart);
 
     @Query("""
-            SELECT i.card.id, i.month, i.year, i.status, SUM(c.amount - c.paidAmount - c.refundedAmount)
+            SELECT i.card.id, i.year * 12 + i.month, SUM(c.amount - c.paidAmount - c.refundedAmount)
             FROM CardTransaction c JOIN c.invoice i
             WHERE i.card.id IN :cardIds AND c.amount > 0
               AND (c.origin <> com.controlefinanceiro.api.domain.card.CardTransactionOrigin.LEGACY_UNKNOWN
                    OR i.status <> com.controlefinanceiro.api.domain.card.InvoiceStatus.PAID)
-            GROUP BY i.card.id, i.month, i.year, i.status
+            GROUP BY i.card.id, i.month, i.year
             """)
     List<Object[]> outstandingByCardPeriod(@Param("cardIds") List<UUID> cardIds);
 
     @Query("""
             SELECT COUNT(c) FROM CardTransaction c JOIN c.invoice i
-            WHERE i.card.id = :cardId AND ((i.year = :year AND i.month = :month)
-                OR (:includeRolled = true AND (i.year < :year OR (i.year = :year AND i.month < :month))
-                    AND i.status = com.controlefinanceiro.api.domain.card.InvoiceStatus.ROLLED))
+            WHERE i.card.id = :cardId AND i.year * 12 + i.month BETWEEN :chainStart AND (:year * 12 + :month)
               AND c.amount < 0
             """)
     long countLegacyAdjustmentsUpTo(@Param("cardId") UUID cardId,
                                      @Param("month") int month, @Param("year") int year,
-                                     @Param("includeRolled") boolean includeRolled);
+                                     @Param("chainStart") int chainStart);
 
     // Total gasto em cartões no ano
     @Query("SELECT COALESCE(SUM(c.amount), 0) FROM CardTransaction c JOIN c.invoice i WHERE i.card.user.id = :userId AND c.origin <> com.controlefinanceiro.api.domain.card.CardTransactionOrigin.OPENING AND ((c.origin = com.controlefinanceiro.api.domain.card.CardTransactionOrigin.LEGACY_UNKNOWN AND i.year = :year) OR (c.origin = com.controlefinanceiro.api.domain.card.CardTransactionOrigin.PURCHASE AND EXTRACT(YEAR FROM c.date) = :year))")

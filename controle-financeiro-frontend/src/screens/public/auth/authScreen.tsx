@@ -174,8 +174,8 @@ export default function AuthScreen() {
                   <form onSubmit={handleResetPassword} className="space-y-4">
                     <div className="text-center bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-4 mb-2">
                       <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2" />
-                      <p className="text-emerald-400 font-bold text-sm">Código Enviado!</p>
-                      <p className="text-text-muted text-xs mt-1">Enviamos para <strong>{formData.email}</strong></p>
+                      <p className="text-emerald-400 font-bold text-sm">Confira seu e-mail</p>
+                      <p className="text-text-muted text-xs mt-1">Se houver uma conta com esse e-mail, você receberá um código válido por 10 minutos. Verifique também o spam.</p>
                     </div>
 
                     <div className="space-y-2">

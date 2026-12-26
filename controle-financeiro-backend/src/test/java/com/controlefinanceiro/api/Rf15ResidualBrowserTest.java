@@ -61,18 +61,7 @@ class Rf15ResidualBrowserTest {
         pb.environment().put("PLAYWRIGHT_BROWSERS_PATH","0");
                 Path mailbox=front.resolve("tests/artifacts/closure-mailbox");
         Files.createDirectories(mailbox);
-        org.mockito.Mockito.doAnswer(invocation -> {
-            String subject=invocation.getArgument(1);
-            if(subject.startsWith("Recuperação")) {
-                String to=invocation.getArgument(0);
-                if(!to.endsWith("@example.invalid")) throw new IllegalStateException("synthetic mail only");
-                String body=invocation.getArgument(3);
-                var matcher=java.util.regex.Pattern.compile(">([A-Za-z0-9]{6})</div>").matcher(body);
-                if(!matcher.find()) throw new IllegalStateException("Missing recovery code in fake email");
-                Files.writeString(mailbox.resolve(to+".txt"),matcher.group(1));
-            }
-            return null;
-        }).when(email).sendTemplatedEmail(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString());
+        com.controlefinanceiro.api.support.RecoveryMailbox.capture(email, mailbox);
         pb.environment().put("CF_MAILBOX",mailbox.toString());
         pb.environment().put("CF015_VISUAL_DIR",evidence.resolve("visual").toString());
         Process p=com.controlefinanceiro.api.support.BrowserEvidence.start(pb,getClass(),evidence);

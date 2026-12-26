@@ -3,6 +3,7 @@ import {join} from 'node:path';
 import assert from 'node:assert/strict';
 import {setTimeout as sleep} from 'node:timers/promises';
 
+const stagingTimeout=720000;
 const project = 'prj_OdfwpJWp3wv8ZgfpcjVEBscrj03r';
 const team = 'team_XIdQ9KaGg5iPeIkN15K0Wscg';
 const alias = 'controle-financeiro-kaiquedev.vercel.app';
@@ -67,30 +68,61 @@ export async function checkWeb({api=vercel,check=probe}={}) {
 
 export function deploymentArgs(sha) {
   assert.match(sha,/^[a-f0-9]{40}$/);
-  return ['deploy','--project',project,'--scope','kaiquedev','--yes','--archive','tgz','--json',
+  return ['deploy','--yes','--no-wait','--archive','tgz','--json',
     '--prod','--skip-domain','--env','BACKEND_API_URL='+origin,'--meta','gitCommitSha='+sha];
 }
 
-function stage(sha) {
-  const {RUNNER_TEMP,VERCEL_TOKEN,HOME,PATH} = process.env;
-  try {
-    const output = JSON.parse(execFileSync(join(RUNNER_TEMP,'clients/node_modules/.bin/vercel'), deploymentArgs(sha), {
-      cwd:join(RUNNER_TEMP,'site'),stdio:['ignore','pipe','pipe'],encoding:'utf8',timeout:720000,
-      env:{HOME,PATH,VERCEL_TOKEN,VERCEL_TELEMETRY_DISABLED:'1',CI:'true'}
-    }));
-    const deployment = output.deployment ?? output;
-    return deployment.id ?? deployment.deploymentId;
-  } catch { throw Error('Protected frontend staging failed'); }
+function cliFailure(error) {
+  // CLI messages and process errors can contain credentials or build output.
+  if(error.code==='ETIMEDOUT') return 'upload timeout';
+  if(error.code==='ENOENT' || error.code==='EACCES') return 'CLI unavailable';
+  if(error.code==='ENOBUFS') return 'CLI output limit';
+  let reason;
+  try { reason=JSON.parse(error.stdout).reason; } catch { /* no structured error */ }
+  if(['invalid_arguments','project_not_found','missing_scope','invalid_token','not_authorized',
+    'upload_failed','missing_archive','size_limit_exceeded','deploy_failed','build_failed'].includes(reason)) return reason;
+  if(/invalid token|not authorized|forbidden|no existing credentials/i.test(error.stderr)) return 'authentication';
+  if(/project not found|could not find.*project|specified account/i.test(error.stderr)) return 'project access';
+  return error.status===2 ? 'CLI arguments' : 'CLI execution';
 }
 
-export async function web(current, {api=vercel,check=probe,deploy=stage,sha=process.env.GITHUB_SHA}={}) {
+export function stage(sha, run=execFileSync, {RUNNER_TEMP,VERCEL_TOKEN,HOME,PATH}=process.env) {
+  const args=deploymentArgs(sha);
+  let raw;
+  try {
+    raw=run(join(RUNNER_TEMP,'clients/node_modules/.bin/vercel'),args,{
+      cwd:join(RUNNER_TEMP,'site'),stdio:['ignore','pipe','pipe'],encoding:'utf8',timeout:stagingTimeout,
+      env:{HOME,PATH,VERCEL_TOKEN,VERCEL_ORG_ID:team,VERCEL_PROJECT_ID:project,VERCEL_TELEMETRY_DISABLED:'1',CI:'true'}
+    });
+  } catch(error) { throw Error('Protected frontend staging failed: '+cliFailure(error)); }
+  let output;
+  try { output=JSON.parse(raw); } catch { throw Error('Protected frontend staging failed: invalid CLI JSON'); }
+  const deployment=output?.deployment ?? output;
+  const id=deployment?.id ?? deployment?.deploymentId;
+  assert(validId(id) && output.status!=='error' && !output.error,'Invalid CLI deployment response');
+  return id;
+}
+
+async function waitUntilReady(api,id,pause,deadline) {
+  while(Date.now()<deadline) {
+    const d=await api('v13/deployments/'+id);
+    assert(d.id===id && d.projectId===project && d.target==='production','Unexpected staged deployment');
+    if(d.readyState==='READY') return d;
+    assert(['QUEUED','INITIALIZING','BUILDING','PENDING'].includes(d.readyState),'Protected frontend build failed or canceled');
+    await pause(5000);
+  }
+  throw Error('Protected frontend build timed out');
+}
+
+export async function web(current, {api=vercel,check=probe,deploy=stage,pause=sleep,sha=process.env.GITHUB_SHA}={}) {
   const before = await checkWeb({api,check});
   await current();
+  const deadline = Date.now()+stagingTimeout;
   const id = await deploy(sha);
   assert(validId(id) && id!==before.active && id!==before.production, 'Invalid staged deployment');
-  const d = await api('v13/deployments/'+id);
-  assert(d.id===id && d.projectId===project && d.meta?.gitCommitSha===sha && validHost(d.url)
-    && d.readyState==='READY' && d.target==='production' && !d.alias?.length, 'Unexpected staged deployment');
+  const d = await waitUntilReady(api,id,pause,deadline);
+  assert(d.meta?.gitCommitSha===sha && validHost(d.url)
+    && !d.alias?.length, 'Unexpected staged deployment');
   await check(d.url);
   assert.deepEqual(await checkWeb({api,check}),before,'Concurrent release detected');
   const assign = target => api('v2/deployments/'+target+'/aliases',{alias});

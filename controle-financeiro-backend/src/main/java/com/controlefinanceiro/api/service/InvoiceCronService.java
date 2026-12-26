@@ -66,20 +66,18 @@ public class InvoiceCronService {
                 || current.getStatus() != InvoiceStatus.OPEN || current.getClosingDate() == null
                 || today.isBefore(current.getClosingDate())) return null;
 
-        boolean rolled = invoiceRepository.includeRolled(current);
+        int chainStart = invoiceRepository.chainStart(current);
         if (current.getDueDate() == null || current.getDueDate().isBefore(current.getClosingDate())
                 || transactionRepository.countLegacyAdjustmentsUpTo(
-                        card.getId(), current.getMonth(), current.getYear(), rolled) > 0) {
+                        card.getId(), current.getMonth(), current.getYear(), chainStart) > 0) {
             log.warn("CRON-INVOICE: Fatura requer conciliação antes do fechamento.");
             return null;
         }
 
         BigDecimal remaining = transactionRepository.sumOutstandingUpTo(
-                card.getId(), current.getMonth(), current.getYear(), rolled);
+                card.getId(), current.getMonth(), current.getYear(), chainStart);
         if (remaining.signum() < 0) throw new IllegalStateException("Saldo de fatura inconsistente.");
-        boolean settled = remaining.signum() == 0
-                && (transactionRepository.sumAmountByInvoiceId(current.getId()).signum() > 0
-                    || payments.existsByInvoiceId(current.getId()));
+        boolean settled = InvoiceSettlement.isSettled(current, remaining, transactionRepository, payments);
         current.setStatus(settled ? InvoiceStatus.PAID : InvoiceStatus.CLOSED);
         invoiceRepository.save(current);
         if (settled) events.publishEvent(new InvoiceChangedEvent(current));

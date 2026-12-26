@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {checkWeb,web,deploymentArgs} from './release-web.mjs';
+import {checkWeb,web,stage,deploymentArgs} from './release-web.mjs';
 
 const projectId='prj_OdfwpJWp3wv8ZgfpcjVEBscrj03r';
 const alias='controle-financeiro-kaiquedev.vercel.app';
@@ -82,4 +82,64 @@ test('a concurrent external change is never rolled back',async()=>{
     if(f.active.deploymentId===next){f.active.deploymentId='dpl_external';throw Error('changed');}
   },f),/manual reconciliation/);
   assert.deepEqual(f.writes,[next]);
+});
+
+test('CLI uses pinned IDs, returns immediately and isolates credentials',()=>{
+  const input={RUNNER_TEMP:'tmp',VERCEL_TOKEN:'test-only',GH_TOKEN:'unrelated'};
+  for(const payload of [{id:next},{deployment:{id:next}}]){
+    const result=stage(sha,(_file,args,{env,stdio})=>{
+      assert.equal(env.VERCEL_PROJECT_ID,projectId);
+      assert.equal(env.VERCEL_ORG_ID,fixture().project.accountId);
+      assert.equal(env.VERCEL_TOKEN,input.VERCEL_TOKEN);
+      assert.equal(env.GH_TOKEN,undefined);
+      assert.deepEqual(stdio,['ignore','pipe','pipe']);
+      assert(args.includes('--no-wait') && args.includes('--json'));
+      assert(!args.includes('--scope') && !args.includes('--project') && !args.join(' ').includes(input.VERCEL_TOKEN));
+      return JSON.stringify(payload);
+    },input);
+    assert.equal(result,next);
+  }
+});
+test('staging errors only expose fixed diagnostic categories',()=>{
+  const secret='private-value';
+  for(const [error,category] of [
+    [{code:'ETIMEDOUT'},'upload timeout'],[{code:'ENOENT'},'CLI unavailable'],
+    [{stdout:JSON.stringify({reason:'upload_failed',message:secret})},'upload_failed'],
+    [{stdout:JSON.stringify({reason:secret})},'CLI execution'],[{status:2},'CLI arguments']
+  ]){
+    assert.throws(()=>stage(sha,()=>{throw Object.assign(Error(secret),{stderr:secret},error);},{RUNNER_TEMP:'tmp'}),
+      {message:'Protected frontend staging failed: '+category});
+  }
+  for(const raw of [secret,'null',JSON.stringify({status:'error',id:next,message:secret})]){
+    assert.throws(()=>stage(sha,()=>raw,{RUNNER_TEMP:'tmp'}),/invalid CLI JSON|Invalid CLI deployment response/);
+  }
+});
+test('only a ready deployment can reach SSO checks and promotion',async()=>{
+  for(const state of ['READY','ERROR','CANCELED','UNKNOWN']){
+    const f=fixture(),states=['QUEUED','INITIALIZING','BUILDING',state];
+    f.staged.alias=[alias];
+    f.staged.readyState=states.shift();
+    f.pause=async ms=>{
+      assert.equal(ms,5000);
+      assert.deepEqual(f.writes,[]);
+      assert(!f.probes.includes(f.staged.url));
+      f.staged.readyState=states.shift();
+      f.staged.alias=[];
+    };
+    if(state==='READY') await web(current,f);
+    else await assert.rejects(web(current,f),/build failed/);
+    assert.deepEqual(states,[]);
+    assert.deepEqual(f.writes,state==='READY'?[next]:[]);
+  }
+});
+test('upload and build share the staging timeout without alias writes',async t=>{
+  const f=fixture();
+  let now=0;
+  t.mock.method(Date,'now',()=>now);
+  f.deploy=()=>{ now+=715000; return next; };
+  f.staged.readyState='BUILDING';
+  f.pause=async ms=>{ now+=ms; };
+  await assert.rejects(web(current,f),/build timed out/);
+  assert.equal(now,720000);
+  assert.deepEqual(f.writes,[]);
 });

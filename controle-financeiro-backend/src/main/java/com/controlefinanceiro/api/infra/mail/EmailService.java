@@ -58,8 +58,21 @@ public class EmailService {
 
     @Async("emailTaskExecutor")
     public void sendTemplatedEmail(String to, String subject, String title, String bodyContent) {
-        send(to, subject, title, bodyContent, UUID.randomUUID().toString());
+        send(to, subject, title, bodyContent, UUID.randomUUID().toString(), Delivery.RESTRICTED);
     }
+
+    @Async("emailTaskExecutor")
+    public void sendRecoveryCode(String registeredEmail, String code) {
+        if (registeredEmail == null || !MAILBOX.matcher(registeredEmail).matches()
+                || code == null || !code.matches("[0-9]{6}")) return;
+        String body = "<p>Use o código abaixo para redefinir sua senha.</p>"
+                + "<div style=\"font-size:28px;font-weight:bold;letter-spacing:6px;text-align:center\">" + code + "</div>"
+                + "<p>O código expira em 10 minutos. Se não solicitou a alteração, ignore esta mensagem.</p>";
+        send(registeredEmail, "Recuperação de Senha - Controle Financeiro", "Recuperação de Senha",
+                body, UUID.randomUUID().toString(), Delivery.RECOVERY);
+    }
+
+    private enum Delivery { RESTRICTED, RECOVERY }
 
     // Keep the scheduler lock until the bounded HTTP attempt has finished.
     public void sendScheduledEmail(String to, String subject, String title, String body, String deliveryId) {
@@ -71,7 +84,7 @@ public class EmailService {
         } catch (DateTimeParseException invalidDate) {
             return;
         }
-        send(to, subject, title, body, scheduledKey(deliveryId));
+        send(to, subject, title, body, scheduledKey(deliveryId), Delivery.RESTRICTED);
     }
 
     private static String scheduledKey(String deliveryId) {
@@ -83,11 +96,12 @@ public class EmailService {
         }
     }
 
-    private void send(String to, String subject, String title, String bodyContent, String idempotencyKey) {
+    private void send(String to, String subject, String title, String bodyContent, String idempotencyKey, Delivery delivery) {
         if (!operations.writersEnabled()) return;
         boolean recipientRestricted = allowedRecipient != null && !allowedRecipient.isBlank();
         if (singleDelivery && !recipientRestricted) return;
-        if (recipientRestricted && !allowedRecipient.equals(to)) return;
+        if (recipientRestricted && (singleDelivery || delivery == Delivery.RESTRICTED)
+                && !allowedRecipient.equals(to)) return;
         if (apiKey == null || apiKey.isBlank()
                 || !apiKey.chars().allMatch(value -> value >= 33 && value <= 126)) {
             log.warn("Credencial do Resend ausente ou inválida.");

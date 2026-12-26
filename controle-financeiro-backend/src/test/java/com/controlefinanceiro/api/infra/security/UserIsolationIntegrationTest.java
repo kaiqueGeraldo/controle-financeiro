@@ -378,7 +378,7 @@ class UserIsolationIntegrationTest extends PostgresIntegrationTest {
         mvc.perform(post("/auth/reset-password").contentType("application/json").content(reset)).andExpect(status().isBadRequest());
         assertThat(users.findById(a.getId()).orElseThrow().getSenha()).isEqualTo(changed);
         assertThat(output.getAll()).doesNotContain(tokenA,tokenB,code,"Changed-synthetic-password","synthetic-hash");
-        org.mockito.Mockito.verify(emailService).sendTemplatedEmail(org.mockito.ArgumentMatchers.eq(a.getEmail()),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.contains(code));
+        org.mockito.Mockito.verify(emailService).sendRecoveryCode(a.getEmail(), code);
     }
 
     @Test void recoveryWrongAttemptsPersistAndUnknownEmailHasSamePublicResponse() throws Exception {
@@ -398,7 +398,7 @@ class UserIsolationIntegrationTest extends PostgresIntegrationTest {
             assertThat(reloaded.getSenha()).isEqualTo("synthetic-hash");
         }
         assertThat(users.findById(a.getId()).orElseThrow().getRecoveryToken()).isNull();
-        org.mockito.Mockito.verify(emailService,org.mockito.Mockito.times(1)).sendTemplatedEmail(org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString());
+        org.mockito.Mockito.verify(emailService,org.mockito.Mockito.times(1)).sendRecoveryCode(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString());
     }
 
     @ParameterizedTest @ValueSource(strings={"UTC", "America/Sao_Paulo", "Pacific/Kiritimati"})
