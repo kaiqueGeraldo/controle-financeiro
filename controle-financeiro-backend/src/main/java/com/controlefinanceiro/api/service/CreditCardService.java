@@ -19,6 +19,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -375,6 +376,7 @@ public class CreditCardService {
         return new CardTransactionDTO(cardTransactionRepository.save(tx));
     }
 
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<CardSummaryDTO> listAllWithSummary(User user) {
         List<CreditCard> cards = cardRepository.findAllByUserIdOrderByOrderIndexAsc(user.getId());
         if (cards.isEmpty()) return Collections.emptyList();
@@ -385,26 +387,23 @@ public class CreditCardService {
         Map<UUID, List<Object[]>> balancesByCard = cardTransactionRepository
                 .outstandingByCardPeriod(cardIds).stream()
                 .collect(Collectors.groupingBy(row -> (UUID) row[0]));
-        Set<String> rolledPeriods = invoiceRepository.findByCardIdsAndStatus(cardIds, InvoiceStatus.ROLLED)
-                .stream().map(i -> i.getCard().getId() + ":" + i.getYear() + ":" + i.getMonth())
-                .collect(Collectors.toSet());
+        Map<UUID, Set<Integer>> rolledPeriods = new HashMap<>();
+        for (Object[] row : invoiceRepository.rolledPeriods(cardIds)) {
+            rolledPeriods.computeIfAbsent((UUID) row[0], ignored -> new HashSet<>()).add((Integer) row[1]);
+        }
 
         Map<UUID,BigDecimal> principalByCard=new HashMap<>();
         for(Object[] row:cardTransactionRepository.committedByCards(cardIds)) principalByCard.put((UUID)row[0],(BigDecimal)row[1]);
         return cards.stream().map(card -> {
             YearMonth target = CardCycle.forPurchase(today, card.getClosingDay(), card.getDueDay()).competence();
-            YearMonth previous = target.equals(YearMonth.of(1, 1)) ? null : target.minusMonths(1);
-            boolean carry = previous != null && rolledPeriods.contains(
-                    card.getId() + ":" + previous.getYear() + ":" + previous.getMonthValue());
+            int end = target.getYear() * 12 + target.getMonthValue();
+            int start = InvoiceRepository.chainStart(end, rolledPeriods.getOrDefault(card.getId(), Set.of()));
             BigDecimal invoiceValue = BigDecimal.ZERO;
             BigDecimal committed = principalByCard.containsKey(card.getId())?principalByCard.get(card.getId()):BigDecimal.ZERO;
             for (Object[] row : balancesByCard.getOrDefault(card.getId(), List.of())) {
-                BigDecimal amount = (BigDecimal) row[4];
-
-                YearMonth competence = YearMonth.of((Integer) row[2], (Integer) row[1]);
-                if (competence.equals(target)
-                        || (carry && competence.isBefore(target) && row[3] == InvoiceStatus.ROLLED)) {
-                    invoiceValue = invoiceValue.add(amount);
+                int period = (Integer) row[1];
+                if (period >= start && period <= end) {
+                    invoiceValue = invoiceValue.add((BigDecimal) row[2]);
                 }
             }
 
@@ -442,7 +441,7 @@ public class CreditCardService {
         BigDecimal total = cardTransactionRepository.sumAmountByInvoiceId(invoice.getId());
         BigDecimal ownOutstanding = cardTransactionRepository.sumOutstandingByInvoiceId(invoice.getId());
         BigDecimal payable = cardTransactionRepository.sumOutstandingUpTo(
-                cardId, month, year, invoiceRepository.includeRolled(invoice));
+                cardId, month, year, invoiceRepository.chainStart(invoice));
 
         return new InvoiceDetailsDTO(invoice.getId(), month, year, invoice.getStatus().name(),
                 total, payable, payable.subtract(ownOutstanding), invoice.getDueDate(), invoice.getClosingDate(), transactions,
@@ -517,16 +516,24 @@ public class CreditCardService {
         cardRefundRepository.save(refund);
         cardTransactionRepository.flush();
 
+        Set<Integer> rolledChanges = new HashSet<>();
         for (Invoice invoice : affectedInvoices) {
-            if (invoice.getStatus() == InvoiceStatus.ROLLED || invoice.getStatus() == InvoiceStatus.CLOSED) {
-                if (cardTransactionRepository.sumOutstandingUpTo(cardId, invoice.getMonth(), invoice.getYear(),
-                        invoiceRepository.includeRolled(invoice)).signum() == 0) {
+            if (invoice.getStatus() == InvoiceStatus.ROLLED) {
+                rolledChanges.add(period(invoice));
+                continue;
+            }
+            if (invoice.getStatus() == InvoiceStatus.CLOSED) {
+                int start = invoiceRepository.chainStart(invoice);
+                BigDecimal remaining = cardTransactionRepository.sumOutstandingUpTo(
+                        cardId, invoice.getMonth(), invoice.getYear(), start);
+                if (remaining.signum() == 0 && cardTransactionRepository.countLegacyAdjustmentsUpTo(
+                        cardId, invoice.getMonth(), invoice.getYear(), start) == 0) {
                     invoice.setStatus(InvoiceStatus.PAID);
                 }
             }
             eventPublisher.publishEvent(new InvoiceChangedEvent(invoice));
-            publishNextInvoiceChange(invoice);
         }
+        reconcileRolls(cardId, rolledChanges, true);
         eventPublisher.publishEvent(new UserFinancialDataChangedEvent(user.getId(), original.getDate().getYear()));
         if (refundDate.getYear() != original.getDate().getYear()) {
             eventPublisher.publishEvent(new UserFinancialDataChangedEvent(user.getId(), refundDate.getYear()));
@@ -586,6 +593,7 @@ public class CreditCardService {
         }
 
         Invoice invoice = getOrCreateInvoice(card, data.month(), data.year());
+        boolean wasRolled = invoice.getStatus() == InvoiceStatus.ROLLED;
         if (invoice.getStatus() == InvoiceStatus.PAID) {
             throw new BusinessRuleException("Esta fatura já está paga.");
         }
@@ -596,14 +604,14 @@ public class CreditCardService {
                         invoice.getId(), data.accountId(), data.date(), data.amount(), prepayment)) {
             throw new BusinessRuleException("Pagamento já registrado. Use um identificador de operação para outro pagamento igual.");
         }
-        boolean includeRolled = invoiceRepository.includeRolled(invoice);
+        int chainStart = invoiceRepository.chainStart(invoice);
         if (cardTransactionRepository.countLegacyAdjustmentsUpTo(
-                cardId, data.month(), data.year(), includeRolled) > 0) {
+                cardId, data.month(), data.year(), chainStart) > 0) {
             throw new BusinessRuleException("Fatura legada com ajustes sem conciliação; pagamento bloqueado.");
         }
 
         List<CardTransaction> outstanding = cardTransactionRepository.findOutstandingUpTo(
-                cardId, data.month(), data.year(), includeRolled);
+                cardId, data.month(), data.year(), chainStart);
         BigDecimal payable = outstanding.stream()
                 .map(tx -> tx.getAmount().subtract(tx.getPaidAmount()).subtract(tx.getRefundedAmount()))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -625,7 +633,6 @@ public class CreditCardService {
                 data.accountId(), data.amount(), data.date(), operationTime, data.description(), card, user,
                 DateUtil.optionalWallTime(data.time()), now.toInstant(), payment));
 
-        Set<Invoice> affected = new HashSet<>();
         for (CardPaymentDistribution.Slice slice : CardPaymentDistribution.plan(outstanding, data.amount())) {
             CardTransaction tx = slice.transaction();
             BigDecimal allocated = slice.amount();
@@ -635,27 +642,18 @@ public class CreditCardService {
             allocation.setCardTransactionId(tx.getId());
             allocation.setAmount(allocated);
             cardPaymentAllocationRepository.save(allocation);
-            affected.add(tx.getInvoice());
         }
         cardTransactionRepository.flush();
 
-        Map<UUID, BigDecimal> remainingByInvoice = new HashMap<>();
-        for (CardTransaction line : outstanding) {
-            remainingByInvoice.merge(line.getInvoice().getId(),
-                    line.getAmount().subtract(line.getPaidAmount()).subtract(line.getRefundedAmount()), BigDecimal::add);
-        }
-        for (Invoice source : affected) {
-            if (!source.getId().equals(invoice.getId())
-                    && remainingByInvoice.getOrDefault(source.getId(), BigDecimal.ZERO).signum() == 0
-                    && source.getStatus() == InvoiceStatus.ROLLED) {
-                source.setStatus(InvoiceStatus.PAID);
-                planItemRepository.markAsPaidByCardAndMonth(cardId, source.getMonth(), source.getYear());
-                eventPublisher.publishEvent(new InvoiceChangedEvent(source));
-            }
+        // Keep the original links until the terminal plan has seen the new balance.
+        if (wasRolled) {
+            reconcileRolls(cardId, Set.of(period(invoice)), true);
+            eventPublisher.publishEvent(new UserFinancialDataChangedEvent(user.getId(), data.date().getYear()));
+            return new PaymentReceiptDTO(payment);
         }
 
         BigDecimal currentRemaining = cardTransactionRepository.sumOutstandingUpTo(
-                cardId, invoice.getMonth(), invoice.getYear(), includeRolled);
+                cardId, invoice.getMonth(), invoice.getYear(), chainStart);
         if (!prepayment) {
             invoice.setStatus(currentRemaining.signum() == 0 ? InvoiceStatus.PAID : InvoiceStatus.ROLLED);
             if (invoice.getStatus() == InvoiceStatus.PAID) {
@@ -670,7 +668,8 @@ public class CreditCardService {
         }
         invoiceRepository.save(invoice);
         eventPublisher.publishEvent(new InvoiceChangedEvent(invoice));
-        publishNextInvoiceChange(invoice);
+        if (invoice.getStatus() == InvoiceStatus.ROLLED) publishNextInvoiceChange(invoice);
+        if (chainStart < period(invoice)) reconcileRolls(cardId, Set.of(chainStart), false);
         eventPublisher.publishEvent(new UserFinancialDataChangedEvent(user.getId(), data.date().getYear()));
         return new PaymentReceiptDTO(payment);
     }
@@ -694,25 +693,63 @@ public class CreditCardService {
         catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}
     }
 
+    private static int period(Invoice invoice) {
+        return invoice.getYear() * 12 + invoice.getMonth();
+    }
+
+    // A rolled month can have no purchases and still carry an earlier balance.
+    // Only the debt-free prefix of each affected chain may be detached.
+    private void reconcileRolls(UUID cardId, Set<Integer> changed, boolean refreshDestination) {
+        if (changed.isEmpty()) return;
+        List<Object[]> rows = invoiceRepository.rolledWithUnresolvedCounts(cardId);
+        List<Integer> settled = new ArrayList<>();
+        int index = 0;
+        while (index < rows.size()) {
+            int first = index;
+            int expected = period((Invoice) rows.get(index)[0]);
+            boolean affected = false;
+            while (index < rows.size() && period((Invoice) rows.get(index)[0]) == expected) {
+                affected |= changed.contains(expected);
+                expected++;
+                index++;
+            }
+            if (!affected) continue;
+            if (refreshDestination) publishNextInvoiceChange((Invoice) rows.get(index - 1)[0]);
+            for (int i = first; i < index && (Long) rows.get(i)[1] == 0L; i++) {
+                Invoice source = (Invoice) rows.get(i)[0];
+                source.setStatus(InvoiceStatus.PAID);
+                settled.add(period(source));
+            }
+        }
+        if (!settled.isEmpty()) planItemRepository.settleRolledPlans(cardId, settled);
+    }
+
     private void publishNextInvoiceChange(Invoice invoice) {
         YearMonth competence = YearMonth.of(invoice.getYear(), invoice.getMonth());
         if (competence.equals(YearMonth.of(9999, 12))) return;
         YearMonth next = competence.plusMonths(1);
         UUID cardId = invoice.getCard().getId();
-        Invoice target = invoiceRepository.findByCardIdAndMonthAndYear(
-                cardId, next.getMonthValue(), next.getYear()).orElse(null);
-        if (target == null) return;
+        // A legacy gap must not orphan a partial payment or forward it to a later chain.
+        Invoice target = getOrCreateInvoice(invoice.getCard(), next.getMonthValue(), next.getYear());
         // Intermediate ROLLED plans remain at zero. Only the terminal cycle carries the debt.
         if (target.getStatus() == InvoiceStatus.ROLLED) {
-            target = invoiceRepository.firstAfterRolls(cardId, next.getYear(), next.getMonthValue(),
-                    org.springframework.data.domain.Limit.of(1))
+            target = invoiceRepository.firstAfterRolls(cardId, next.getYear(), next.getMonthValue())
                     .orElseThrow(() -> new BusinessRuleException("Fatura rolada sem destino. Conciliação necessária."));
         }
-        if (target.getStatus() == InvoiceStatus.PAID && invoiceRepository.includeRolled(target)
-                && cardTransactionRepository.sumOutstandingUpTo(
-                        cardId, target.getMonth(), target.getYear(), true).signum() > 0) {
-            // A late partial payment can carry debt into a previously settled bill.
-            target.setStatus(InvoiceStatus.CLOSED);
+        if (target.getStatus() == InvoiceStatus.PAID || target.getStatus() == InvoiceStatus.CLOSED) {
+            int start = invoiceRepository.chainStart(target);
+            BigDecimal remaining = cardTransactionRepository.sumOutstandingUpTo(
+                    cardId, target.getMonth(), target.getYear(), start);
+            if (target.getStatus() == InvoiceStatus.PAID && invoice.getStatus() == InvoiceStatus.ROLLED
+                    && remaining.signum() > 0) {
+                // A late partial payment can carry debt into a previously settled bill.
+                target.setStatus(InvoiceStatus.CLOSED);
+            } else if (target.getStatus() == InvoiceStatus.CLOSED
+                    && InvoiceSettlement.isSettled(target, remaining, cardTransactionRepository, cardPaymentRepository)
+                    && cardTransactionRepository.countLegacyAdjustmentsUpTo(
+                            cardId, target.getMonth(), target.getYear(), start) == 0) {
+                target.setStatus(InvoiceStatus.PAID);
+            }
         }
         eventPublisher.publishEvent(new InvoiceChangedEvent(target));
     }

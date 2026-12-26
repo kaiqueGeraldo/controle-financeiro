@@ -28,6 +28,15 @@ public interface PlanItemRepository extends JpaRepository<PlanItem, UUID> {
     List<PlanItem> findAllByCategoryId(UUID categoryId);
 
     @Modifying
+    @Query("""
+            UPDATE PlanItem p SET p.status = 'PAID', p.amount = 0
+            WHERE p.card.id = :cardId AND p.plan.id IN (
+                SELECT m.id FROM MonthlyPlan m WHERE m.year * 12 + m.month IN :periods
+            )
+            """)
+    void settleRolledPlans(@Param("cardId") UUID cardId, @Param("periods") List<Integer> periods);
+
+    @Modifying
     @Query("UPDATE PlanItem p SET p.status = 'PAID' WHERE p.card.id = :cardId AND p.plan.month = :month AND p.plan.year = :year")
     void markAsPaidByCardAndMonth(@Param("cardId") UUID cardId, @Param("month") int month, @Param("year") int year);
 }

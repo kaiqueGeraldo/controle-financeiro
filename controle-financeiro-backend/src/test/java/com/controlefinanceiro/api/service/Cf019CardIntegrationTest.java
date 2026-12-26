@@ -38,6 +38,91 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class Cf019CardIntegrationTest extends PostgresIntegrationTest {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void separateRollChainsStopAtOpenOrMissingFebruary(boolean missingFebruary) {
+        Fixture f = fixture(20, 28);
+        UUID card = f.card().getId();
+        Account source = account(f.owner());
+        for (int month : List.of(1, 3)) {
+            service.createTransaction(purchase(f, "100.00", LocalDate.of(2026, month, 10), 1), f.owner());
+            service.payInvoice(card, new PayInvoiceDTO(source.getId(), new BigDecimal("30.00"),
+                    LocalDate.of(2026, month, 28), "10:00", month, 2026, "CF019 parcial", false), f.owner());
+            if (month == 1 && missingFebruary) {
+                assertThat(sql.update("delete from invoices where card_id=? and year=2026 and month=2", card)).isOne();
+            }
+        }
+        assertThat(service.getInvoiceDetails(card, 4, 2026, f.owner()).carriedAmount()).isEqualByComparingTo("70");
+        assertThat(plannedAmount(f, 4)).isEqualByComparingTo("70");
+        Object original = ReflectionTestUtils.getField(service, "clock");
+        try {
+            ReflectionTestUtils.setField(service, "clock", Clock.fixed(
+                    Instant.parse("2026-04-10T12:00:00Z"), ZoneId.of("America/Sao_Paulo")));
+            var summary = service.listAllWithSummary(f.owner()).getFirst();
+            assertThat(summary.currentInvoiceValue()).isEqualByComparingTo("70");
+            assertThat(summary.committedLimit()).isEqualByComparingTo("140");
+        } finally {
+            ReflectionTestUtils.setField(service, "clock", original);
+        }
+        service.payInvoice(card, new PayInvoiceDTO(source.getId(), new BigDecimal("70.00"),
+                LocalDate.of(2026, 4, 28), "10:00", 4, 2026, "CF019 abril", false), f.owner());
+        assertThat(service.getInvoiceDetails(card, 4, 2026, f.owner()).status()).isEqualTo("PAID");
+        assertThat(service.getInvoiceDetails(card, 1, 2026, f.owner()).payableAmount()).isEqualByComparingTo("70");
+        if (!missingFebruary) assertThat(plannedAmount(f, 2)).isEqualByComparingTo("70");
+
+        service.payInvoice(card, new PayInvoiceDTO(source.getId(), new BigDecimal("20.00"),
+                LocalDate.of(2026, 4, 29), "10:00", 1, 2026, "CF019 complemento", false), f.owner());
+        assertThat(invoices.findByCardIdAndMonthAndYear(card, 2, 2026)).isPresent();
+        assertThat(plannedAmount(f, 2)).isEqualByComparingTo("50");
+        assertThat(service.getInvoiceDetails(card, 2, 2026, f.owner()).carriedAmount()).isEqualByComparingTo("50");
+        assertThat(service.getInvoiceDetails(card, 4, 2026, f.owner()).payableAmount()).isZero();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void emptyRolledBridgeSettlesOnlyWhenEarlierDebtIsGone(boolean refund) {
+        Fixture f = fixture(20, 28);
+        Account source = account(f.owner());
+        UUID card = f.card().getId();
+        UUID august = service.createTransaction(purchase(f, "100.00", LocalDate.of(2026, 8, 19), 1), f.owner());
+        service.payInvoice(card, augustPayment(source), f.owner());
+        service.payInvoice(card, payment(source, "20.00", false), f.owner());
+        assertThat(service.getInvoiceDetails(card, 9, 2026, f.owner()).status()).isEqualTo("ROLLED");
+        assertThat(plannedAmount(f, 10)).isEqualByComparingTo("50");
+        for (String amount : List.of("49.99", "0.01")) {
+            LocalDate date = LocalDate.of(2026, 10, 10);
+            if (refund) {
+                service.refundPurchase(august, new BigDecimal(amount), date, UUID.randomUUID(), f.owner());
+            } else {
+                service.payInvoice(card, new PayInvoiceDTO(source.getId(), new BigDecimal(amount),
+                        date, "10:00", 10, 2026, "CF019 outubro", true), f.owner());
+            }
+            if (amount.equals("49.99")) {
+                assertThat(service.getInvoiceDetails(card, 9, 2026, f.owner()).status()).isEqualTo("ROLLED");
+                assertThat(septemberPlanStatus(f)).isEqualTo("SAVED");
+                assertThat(plannedAmount(f, 10)).isEqualByComparingTo("0.01");
+            }
+        }
+        assertThat(service.getInvoiceDetails(card, 8, 2026, f.owner()).status()).isEqualTo("PAID");
+        assertThat(service.getInvoiceDetails(card, 9, 2026, f.owner()).status()).isEqualTo("PAID");
+        assertThat(septemberPlanStatus(f)).isEqualTo("PAID");
+        assertThat(plannedAmount(f, 10)).isZero();
+        assertThat(outstanding(card)).isZero();
+    }
+
+    @Test
+    void prepaymentOnRolledInvoiceSettlesSourceAndRemovesCarry() {
+        Fixture f = fixture(20, 28);
+        Account source = account(f.owner());
+        UUID card = f.card().getId();
+        service.createTransaction(purchase(f, "100.00", LocalDate.of(2026, 9, 19), 1), f.owner());
+        service.payInvoice(card, payment(source, "30.00", false), f.owner());
+        service.payInvoice(card, payment(source, "70.00", true), f.owner());
+        assertThat(service.getInvoiceDetails(card, 9, 2026, f.owner()).status()).isEqualTo("PAID");
+        assertThat(septemberPlanStatus(f)).isEqualTo("PAID");
+        assertThat(plannedAmount(f, 10)).isZero();
+    }
+
     @Test
     void invoiceShowsPersistedPaymentsSeparatelyWithoutDuplicatingPurchasesOrLeakingOwnership() {
         Fixture fixture = fixture(20, 28);
@@ -777,6 +862,55 @@ class Cf019CardIntegrationTest extends PostgresIntegrationTest {
         paymentCategory.setType(TransactionType.EXPENSE);
         categories.save(paymentCategory);
         return new Fixture(owner, card, category);
+    }
+
+    @Test
+    void refundOfLateRollSettlesPrepaidDestinationOnlyAfterLastCent() {
+        Fixture f = fixture(20, 28);
+        UUID card = f.card().getId();
+        Account source = account(f.owner());
+        UUID august = service.createTransaction(purchase(f, "100.00", LocalDate.of(2026, 8, 19), 1), f.owner());
+        service.createTransaction(purchase(f, "50.00", LocalDate.of(2026, 9, 19), 1), f.owner());
+        service.payInvoice(card, payment(source, "50.00", true), f.owner());
+        closingCron(september(f)).processInvoiceClosing();
+        assertThat(service.getInvoiceDetails(card, 9, 2026, f.owner()).status()).isEqualTo("PAID");
+        service.payInvoice(card, augustPayment(source), f.owner());
+
+        LocalDate date = LocalDate.of(2026, 9, 22);
+        service.refundPurchase(august, new BigDecimal("69.99"), date, UUID.randomUUID(), f.owner());
+        assertThat(service.getInvoiceDetails(card, 9, 2026, f.owner()).status()).isEqualTo("CLOSED");
+        assertThat(plannedAmount(f, 9)).isEqualByComparingTo("0.01");
+        assertThat(septemberPlanStatus(f)).isEqualTo("PENDING");
+
+        service.refundPurchase(august, new BigDecimal("0.01"), date, UUID.randomUUID(), f.owner());
+        var destination = service.getInvoiceDetails(card, 9, 2026, f.owner());
+        assertThat(destination.status()).isEqualTo("PAID");
+        assertThat(destination.payableAmount()).isZero();
+        assertThat(plannedAmount(f, 9)).isZero();
+        assertThat(septemberPlanStatus(f)).isEqualTo("PAID");
+        assertThat(outstanding(card)).isZero();
+        assertThat(accounts.findById(source.getId()).orElseThrow().getBalance()).isEqualByComparingTo("920");
+        verify(emailService, never()).sendScheduledEmail(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void refundOfRollDoesNotMarkEmptyClosedDestinationAsPaid() {
+        Fixture f = fixture(20, 28);
+        UUID card = f.card().getId();
+        UUID august = service.createTransaction(purchase(f, "100.00", LocalDate.of(2026, 8, 19), 1), f.owner());
+        service.payInvoice(card, augustPayment(account(f.owner())), f.owner());
+        closingCron(september(f)).processInvoiceClosing();
+        service.refundPurchase(august, new BigDecimal("70.00"), LocalDate.of(2026, 9, 22), UUID.randomUUID(), f.owner());
+        assertThat(service.getInvoiceDetails(card, 9, 2026, f.owner()).status()).isEqualTo("CLOSED");
+        assertThat(plannedAmount(f, 9)).isZero();
+        assertThat(septemberPlanStatus(f)).isEqualTo("PENDING");
+    }
+
+    private String septemberPlanStatus(Fixture f) {
+        return sql.queryForObject("""
+                select p.status from plan_items p join monthly_plans m on m.id=p.plan_id
+                where m.user_id=? and m.month=9 and m.year=2026 and p.card_id=?
+                """, String.class, f.owner().getId(), f.card().getId());
     }
 
     private record Fixture(User owner, CreditCard card, Category category) {}
