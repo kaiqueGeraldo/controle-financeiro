@@ -125,12 +125,7 @@ public class AuthService {
 
         log.info("Preparando envio do e-mail de recuperação.");
 
-        String body = "<p>Olá, <strong>" + user.getNome() + "</strong>.</p>" +
-                "<p>Você solicitou a recuperação de senha. Use o código de verificação abaixo no aplicativo:</p>" +
-                "<div style=\"background-color: #09090b; border: 1px solid #10b981; color: #10b981; font-size: 28px; font-weight: bold; text-align: center; padding: 16px; border-radius: 8px; margin: 32px 0; letter-spacing: 8px;\">" + token + "</div>" +
-                "<p style=\"font-size: 14px;\">Este código expira em 10 minutos. Se você não solicitou esta alteração, recomendamos que altere sua senha por segurança.</p>";
-
-        emailService.sendTemplatedEmail(email, "Recuperação de Senha - Controle Financeiro", "Recuperação de Senha", body);
+        emailService.sendRecoveryCode(user.getEmail(), token);
     }
 
     public void resetPassword(ResetPasswordDTO data) {

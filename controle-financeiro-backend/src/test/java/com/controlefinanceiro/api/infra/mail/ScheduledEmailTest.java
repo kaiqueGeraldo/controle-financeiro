@@ -33,6 +33,38 @@ class ScheduledEmailTest {
     }
 
     @Test
+    void onlyRecoveryCanReachASecondRegisteredMailbox() throws Exception {
+        String other = "second@example.test";
+        service.sendScheduledEmail(other, "subject", "title", "body", ID);
+        service.sendTemplatedEmail(other, "subject", "title", "body");
+        service.sendRecoveryCode(other + "," + OWNER, "123456");
+        service.sendRecoveryCode(other, "<html>");
+        verifyNoInteractions(client);
+        service.sendRecoveryCode(other, "012345");
+        var request = ArgumentCaptor.forClass(Request.class);
+        verify(client).newCall(request.capture());
+        var buffer = new okio.Buffer();
+        request.getValue().body().writeTo(buffer);
+        var payload = tools.jackson.databind.json.JsonMapper.builder().build().readTree(buffer.readUtf8());
+        assertThat(payload.get("to").size()).isOne();
+        assertThat(payload.get("to").get(0).asString()).isEqualTo(other);
+        assertThat(payload.get("html").asString()).contains(">012345</div>", "10 minutos");
+    }
+
+    @Test
+    void maintenanceAndSingleDeliveryStillRestrictRecovery() {
+        ReflectionTestUtils.setField(service, "operations", new OperationsState(false, false));
+        service.sendRecoveryCode(OWNER, "123456");
+        ReflectionTestUtils.setField(service, "operations", new OperationsState(true, false));
+        ReflectionTestUtils.setField(service, "singleDelivery", true);
+        service.sendRecoveryCode("other@example.test", "123456");
+        verifyNoInteractions(client);
+        service.sendRecoveryCode(OWNER, "123456");
+        service.sendRecoveryCode(OWNER, "123456");
+        verify(client).newCall(any(Request.class));
+    }
+
+    @Test
     void rejectsImpossibleDatesAndMalformedRecipientsEvenWhenConfiguredAsAllowed() {
         send(ID.replace("12-20", "02-30"));
         for (String to : List.of("user@example.test;other@example.test", "user@example.test\r\nX: text",

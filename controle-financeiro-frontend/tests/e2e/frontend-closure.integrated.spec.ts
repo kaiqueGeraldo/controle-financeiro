@@ -17,6 +17,7 @@ test('B: recuperação real com caixa falsa, rejeição e login após reload',as
  await page.getByLabel('E-mail Cadastrado').fill(user.email);
  await page.getByRole('button',{name:'Receber Código'}).click();
  await expect(page.getByLabel('Código de 6 dígitos')).toBeVisible();
+ await expect(page.getByText('Confira seu e-mail')).toBeVisible();
  const code=await readFile(path.join(process.env.CF_MAILBOX!,user.email+'.txt'),'utf8');
  const wrong=code==='000000'?'999999':'000000';
  await page.getByLabel('Código de 6 dígitos').fill(wrong);

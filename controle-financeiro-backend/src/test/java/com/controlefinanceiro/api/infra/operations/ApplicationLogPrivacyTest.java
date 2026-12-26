@@ -49,7 +49,7 @@ class ApplicationLogPrivacyTest {
         try (var logs = new Events(AuthService.class)) {
             auth.recoverPassword(EMAIL);
             assertThat(owner.getRecoveryToken()).isNotBlank();
-            verify(mail).sendTemplatedEmail(eq(EMAIL), anyString(), anyString(), contains(owner.getRecoveryToken()));
+            verify(mail).sendRecoveryCode(EMAIL, owner.getRecoveryToken());
             assertThat(logs.messages()).contains("recuperação")
                     .doesNotContain(MARKER, owner.getId().toString(), owner.getRecoveryToken());
         }
